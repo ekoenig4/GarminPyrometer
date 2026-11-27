@@ -1,7 +1,8 @@
 @echo off
-rem Copies the app log off the Montana into logs\ in this project, as
-rem RuuviSensor_<date>_<time>.txt, and also as logs\latest.txt.
-rem The device writes it to GARMIN\Apps\LOGS\RuuviSensor.txt.
+rem Copies everything in GARMIN\Apps\LOGS off the Montana into
+rem logs\<date>_<time>\ in this project, and refreshes logs\latest\ with the
+rem same files. That includes the app logs (RuuviSensor.TXT / GarminPyrometer.TXT,
+rem named after the app's .prg) and the crash logs CIQ_LOG.YML / CIQ_LOG.BAK.
 rem Usage: getlogs.bat [drive letter, e.g. E]  (overrides MONTANA_DRIVE)
 
 setlocal
@@ -27,24 +28,27 @@ if not defined DRIVE (
     exit /b 1
 )
 
-set "LOG=%DRIVE%\GARMIN\Apps\LOGS\RuuviSensor.txt"
-if not exist "%LOG%" (
-    echo %LOG% not found. Has the app run since the last time the log was cleared?
+set "SRC=%DRIVE%\GARMIN\Apps\LOGS"
+if not exist "%SRC%\" (
+    echo %SRC% not found.
     exit /b 1
 )
-
-if not exist "%DEST%" mkdir "%DEST%"
 
 rem Locale-independent timestamp.
 for /f %%T in ('powershell -NoProfile -Command "Get-Date -Format yyyyMMdd_HHmmss"') do set "STAMP=%%T"
 
-copy /y "%LOG%" "%DEST%\RuuviSensor_%STAMP%.txt" >nul
+set "OUT=%DEST%\%STAMP%"
+mkdir "%OUT%" 2>nul
+copy /y "%SRC%\*" "%OUT%\" >nul
 if errorlevel 1 (
     echo COPY FAILED
     exit /b 1
 )
-copy /y "%LOG%" "%DEST%\latest.txt" >nul
 
-echo Saved %DEST%\RuuviSensor_%STAMP%.txt
-echo Also  %DEST%\latest.txt
+if exist "%DEST%\latest" rmdir /s /q "%DEST%\latest"
+mkdir "%DEST%\latest"
+copy /y "%SRC%\*" "%DEST%\latest\" >nul
+
+echo Saved to %OUT%
+dir /b "%OUT%"
 exit /b 0

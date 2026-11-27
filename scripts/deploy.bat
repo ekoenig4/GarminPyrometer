@@ -37,11 +37,28 @@ if not exist "%DRIVE%\GARMIN\Apps\" (
     exit /b 1
 )
 
-echo Copying to %DRIVE%\GARMIN\Apps\RuuviSensor.prg
-copy /y "%PRG%" "%DRIVE%\GARMIN\Apps\RuuviSensor.prg"
+rem The app only writes its log if LOGS\<prg name>.TXT already exists. The
+rem name is that of the app as installed on the device, which has been both
+rem RuuviSensor and GarminPyrometer, so make sure both exist.
+if not exist "%DRIVE%\GARMIN\Apps\LOGS\" (
+    mkdir "%DRIVE%\GARMIN\Apps\LOGS"
+    echo Created folder: %DRIVE%\GARMIN\Apps\LOGS
+)
+for %%N in (RuuviSensor GarminPyrometer) do (
+    if exist "%DRIVE%\GARMIN\Apps\LOGS\%%N.TXT" (
+        echo Log file already exists: %DRIVE%\GARMIN\Apps\LOGS\%%N.TXT
+    ) else (
+        type nul > "%DRIVE%\GARMIN\Apps\LOGS\%%N.TXT"
+        echo Created empty log file: %DRIVE%\GARMIN\Apps\LOGS\%%N.TXT
+    )
+)
+
+echo Copying %PRG%
+copy /y "%PRG%" "%DRIVE%\GARMIN\Apps\RuuviSensor.prg" >nul
 if errorlevel 1 (
     echo COPY FAILED
     exit /b 1
 )
+echo Wrote app: %DRIVE%\GARMIN\Apps\RuuviSensor.prg
 echo DEPLOY OK. Eject the Montana before unplugging it.
 exit /b 0

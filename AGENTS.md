@@ -39,8 +39,12 @@ scripts\build.bat     compile to bin\RuuviSensor.prg (log: bin\log.zip)
 scripts\deploy.bat    copy the .prg to <drive>:\GARMIN\Apps\
 scripts\eject.bat     eject all Garmin volumes (flash + SD card), via eject.ps1
    unplug, turn the Montana on, test, plug it back in
-scripts\getlogs.bat   copy GARMIN\Apps\LOGS\RuuviSensor.txt to logs\ (timestamped + latest.txt)
+scripts\getlogs.bat   copy all of GARMIN\Apps\LOGS (app logs + CIQ_LOG.YML/.BAK crash logs)
+                      to logs\<timestamp>\ and logs\latest\
 ```
+
+`deploy.bat` also creates empty `LOGS\RuuviSensor.TXT` and
+`LOGS\GarminPyrometer.TXT` if missing (see "Reading the log").
 
 - `build.bat` has hard-coded absolute paths (JDK, SDK 9.2.0, developer key at
   `..\developer_key`). Fix them there if the machine changes.
@@ -59,10 +63,18 @@ scripts\getlogs.bat   copy GARMIN\Apps\LOGS\RuuviSensor.txt to logs\ (timestampe
 
 ## Reading the log
 
-The device writes `System.println` output to `GARMIN\Apps\LOGS\RuuviSensor.txt`
-**only if that file already exists** (create an empty one on the PC and copy it
-in, plus the `LOGS` folder). The Montana also keeps `CIQ_LOG.YML` there, which
-records crashes. The file is small, so output must stay rate-limited.
+The device writes `System.println` output to `GARMIN\Apps\LOGS\<app name>.TXT`
+**only if that file already exists**. `<app name>` is the name the app is
+installed under on the device, **not necessarily the project name**: the
+installed app here is `GarminPyrometer` (see `Filename:` in `CIQ_LOG.YML` and
+`DATA\GarminPyrometer.*`), so the log is `GarminPyrometer.TXT`. An empty
+`RuuviSensor.txt` alone produced no output (found 2026-11-27). `deploy.bat`
+creates both. The Montana also keeps `CIQ_LOG.YML` / `.BAK` there, which
+record crashes (entries with no `Details`/`Stack` are not attributable;
+`Failed invoking <symbol>` at `setupFitFields` were the FIT field-name crashes
+already fixed). The files are small, so output must stay rate-limited.
+Installed `.prg` files are consumed from `GARMIN\Apps` once the device is
+unplugged.
 
 - `trace(msg)` -> `RuuviSensor <ms>: msg` : always on. Lifecycle, scan state,
   restarts, 30 s scan summary.
