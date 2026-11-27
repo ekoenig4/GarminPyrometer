@@ -77,6 +77,10 @@ class RuuviSensorView extends WatchUi.DataField {
     private var mFitFields as Array<FitContributor.Field>;
     private var mFitMacs as Array<String?>;
 
+    // Verbose snapshot of the FIT slots every SNAPSHOT_MS.
+    private const SNAPSHOT_MS = 10000;
+    private var mLastSnapMs as Number = 0;
+
     // Float with the bit pattern 0xFFFFFFFF, FIT's "invalid" float32 value:
     // logged while a sensor has no reading.
     private var mFitInvalid as Float;
@@ -144,6 +148,7 @@ class RuuviSensorView extends WatchUi.DataField {
         } catch (e) {
             // Never let a display problem crash the data field.
             System.println("RuuviSensor: compute error: " + e.getErrorMessage());
+            e.printStackTrace();
             mCells = [statusCell(APP_LABEL, "---")] as Array<Array>;
         }
     }
@@ -158,6 +163,7 @@ class RuuviSensorView extends WatchUi.DataField {
             // An uncaught error here ends the data field (it then shows the
             // app icon); log it and leave this frame blank instead.
             System.println("RuuviSensor: draw error: " + e.getErrorMessage());
+            e.printStackTrace();
         }
     }
 
@@ -186,6 +192,9 @@ class RuuviSensorView extends WatchUi.DataField {
         // last start died on that slot, so only the slots before it are
         // created from now on (the limit is remembered across starts).
         var limit = RuuviConfig.MAX_DEVICES;
+        vtrace("setupFitFields: " + devices.size() + " listed, max " + limit + ", guard "
+            + Application.Storage.getValue(FIT_GUARD_KEY) + ", saved limit "
+            + Application.Storage.getValue(FIT_LIMIT_KEY));
         try {
             var tried = Application.Storage.getValue(FIT_GUARD_KEY);
             var saved = Application.Storage.getValue(FIT_LIMIT_KEY);
@@ -201,6 +210,7 @@ class RuuviSensorView extends WatchUi.DataField {
         }
         for (var i = 0; i < limit; i++) {
             var listed = i < devices.size();
+            vtrace("creating FIT field " + i + " of " + limit + ", " + memText());
             try {
                 Application.Storage.setValue(FIT_GUARD_KEY, i);
             } catch (e) {
@@ -211,10 +221,13 @@ class RuuviSensorView extends WatchUi.DataField {
                     FitContributor.DATA_TYPE_FLOAT,
                     { :mesgType => FitContributor.MESG_TYPE_RECORD, :units => "C" });
                 field.setData(mFitInvalid);
+                vtrace("FIT field " + i + " created '" + fitFieldName(name, i) + "' for "
+                    + (listed ? devices[i][RuuviConfig.F_MAC] : "(empty slot)"));
                 mFitFields.add(field);
                 mFitMacs.add(listed ? (devices[i][RuuviConfig.F_MAC] as String) : null);
             } catch (e) {
                 System.println("RuuviSensor: cannot create FIT field " + i + ": " + e.getErrorMessage());
+                e.printStackTrace();
             }
         }
         try {
@@ -253,15 +266,29 @@ class RuuviSensorView extends WatchUi.DataField {
     private function logTemperatures(scanner as RuuviScanner, now as Number) as Void {
         var devices = scanner.getDevices();
         claimFitSlots(devices);
+        var snap = VERBOSE && (now - mLastSnapMs) >= SNAPSHOT_MS;
+        if (snap) {
+            mLastSnapMs = now;
+            vtrace("fit snapshot (" + mFitFields.size() + " fields), " + memText());
+        }
         for (var i = 0; i < mFitFields.size(); i++) {
             var mac = mFitMacs[i];
             var idx = (mac != null) ? RuuviConfig.findDevice(devices, mac) : -1;
             var reading = (idx >= 0 && devices[idx][RuuviConfig.F_VISIBLE] == true)
                 ? scanner.getReading(mac as String) : null;
-            if (reading != null && (now - (reading[3] as Number)) <= LOST_DATA_MS) {
+            var logged = reading != null && (now - (reading[3] as Number)) <= LOST_DATA_MS;
+            if (logged) {
                 mFitFields[i].setData(reading[0] as Float);
             } else {
                 mFitFields[i].setData(mFitInvalid);
+            }
+            if (snap) {
+                vtrace("  slot " + i + " mac " + mac + " listed " + (idx >= 0)
+                    + " visible " + (idx >= 0 && devices[idx][RuuviConfig.F_VISIBLE] == true)
+                    + " reading " + (reading == null ? "none"
+                        : ("T " + (reading[0] as Float).format("%.2f") + " age "
+                            + ((now - (reading[3] as Number)) / 1000) + " s"))
+                    + " -> " + (logged ? "logged" : "invalid"));
             }
         }
     }

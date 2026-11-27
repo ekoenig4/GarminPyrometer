@@ -82,6 +82,16 @@ class RuuviScanner extends Ble.BleDelegate {
     private var mRestarts as Number = 0;
     private var mLastStatsMs as Number = 0;
 
+    // Verbose diagnostics: advert decode failures since the last summary,
+    // when each listed tag's advert was last logged, and the last sensor list
+    // signature logged.
+    private const ADVERT_LOG_MS = 5000;          // per listed tag
+    private var mNonRuuvi as Number = 0;         // not a Ruuvi format 5 advert
+    private var mBatches as Number = 0;          // onScanResults calls
+    private var mLastAdvertLog as Dictionary<String, Number> = {} as Dictionary<String, Number>;
+    private var mLastDevSig as String = "";
+    private var mSeenLogged as Dictionary<String, Boolean> = {} as Dictionary<String, Boolean>;
+
     //! Constructor. Loads the sensor list.
     function initialize() {
         BleDelegate.initialize();
@@ -94,6 +104,24 @@ class RuuviScanner extends Ble.BleDelegate {
         mLastShownMs = now;
         mLastRestartMs = now;
         mLastStatsMs = now;
+        logDevices();
+    }
+
+    //! Verbose: logs the sensor list when it differs from the last logged one.
+    private function logDevices() as Void {
+        if (!VERBOSE) {
+            return;
+        }
+        var sig = "";
+        for (var i = 0; i < mDevices.size(); i++) {
+            var d = mDevices[i];
+            sig += "\n  #" + i + " " + d[RuuviConfig.F_NAME] + " mac " + d[RuuviConfig.F_MAC]
+                + " show " + d[RuuviConfig.F_SHOW] + " visible " + d[RuuviConfig.F_VISIBLE];
+        }
+        if (!sig.equals(mLastDevSig)) {
+            mLastDevSig = sig;
+            vtrace("sensor list (" + mDevices.size() + ")" + sig);
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -124,6 +152,7 @@ class RuuviScanner extends Ble.BleDelegate {
             mFailedRestarts = 0;
         }
         mHasShown = hasShown;
+        logDevices();
     }
 
     //! Periodic housekeeping; called once per second by the view.
@@ -217,6 +246,7 @@ class RuuviScanner extends Ble.BleDelegate {
             return;   // results still queued when the app stopped
         }
         var now = System.getTimer();
+        mBatches++;
         for (var result = scanResults.next(); result != null; result = scanResults.next()) {
             if (!(result instanceof Ble.ScanResult)) {
                 continue;
@@ -224,6 +254,7 @@ class RuuviScanner extends Ble.BleDelegate {
             mAdverts++;
             var vals = decodeRuuvi(result);
             if (vals == null) {
+                mNonRuuvi++;
                 continue;
             }
             mRuuviAdverts++;
@@ -241,6 +272,20 @@ class RuuviScanner extends Ble.BleDelegate {
             if (idx >= 0) {
                 noteListedAdvert(idx, mac, now);
                 mReadings[mac] = [vals[0], vals[1], vals[2], now];
+                if (VERBOSE) {
+                    var last = mLastAdvertLog[mac];
+                    if (last == null || (now - last) >= ADVERT_LOG_MS) {
+                        mLastAdvertLog[mac] = now;
+                        vtrace("advert " + mDevices[idx][RuuviConfig.F_NAME] + " " + mac
+                            + " rssi " + rssi + " T " + (vals[0] as Float).format("%.2f")
+                            + " H " + (vals[1] as Float).format("%.1f")
+                            + " P " + (vals[2] as Float).format("%.1f"));
+                    }
+                }
+            } else if (VERBOSE && !mSeenLogged.hasKey(mac)) {
+                // First time an unlisted Ruuvi is heard (once per tag).
+                mSeenLogged[mac] = true;
+                vtrace("unlisted ruuvi " + label + " " + mac + " rssi " + rssi);
             }
         }
     }
@@ -261,6 +306,7 @@ class RuuviScanner extends Ble.BleDelegate {
         try {
             data = ruuviManufacturerData(result.getRawData());
         } catch (e) {
+            vtrace("decode error: " + e.getErrorMessage());
             return null;
         }
         if (data == null || data.size() < 24 || data[0] != RUUVI_FORMAT_5) {
@@ -436,6 +482,21 @@ class RuuviScanner extends Ble.BleDelegate {
         trace("scan " + (mScanning ? "on" : "off") + " adverts " + mAdverts + " ruuvi " + mRuuviAdverts
             + " listed " + mListedAdverts + " in " + ((now - mLastStatsMs) / 1000) + " s, restarts "
             + mRestarts + ", last displayed " + ((now - mLastShownMs) / 1000) + " s ago");
+        vtrace("stats batches " + mBatches + " non-ruuvi " + mNonRuuvi + " seen " + mSeen.size()
+            + " recent " + countRecent(now) + " readings " + mReadings.size()
+            + " status " + getStatus() + " failedRestarts " + mFailedRestarts
+            + " restartPending " + mRestartPending + " lastScanRequest "
+            + ((now - mLastScanRequestMs) / 1000) + " s ago, " + memText());
+        var keys = mReadings.keys();
+        for (var i = 0; i < keys.size(); i++) {
+            var rd = mReadings[keys[i]];
+            if (rd != null) {
+                vtrace("reading " + keys[i] + " age " + ((now - (rd[3] as Number)) / 1000) + " s T "
+                    + (rd[0] as Float).format("%.2f"));
+            }
+        }
+        mBatches = 0;
+        mNonRuuvi = 0;
         mAdverts = 0;
         mRuuviAdverts = 0;
         mListedAdverts = 0;
@@ -450,12 +511,14 @@ class RuuviScanner extends Ble.BleDelegate {
             return;
         }
         mLastScanRequestMs = System.getTimer();
+        vtrace("setScanState " + (on ? "SCANNING" : "OFF") + " requested");
         try {
             Ble.setScanState(on ? Ble.SCAN_STATE_SCANNING : Ble.SCAN_STATE_OFF);
             // Optimistic; onScanStateChange() confirms the real state.
             mScanning = on;
         } catch (e) {
             System.println("RuuviSensor: setScanState failed: " + e.getErrorMessage());
+            e.printStackTrace();
             mScanError = "ERR";
         }
     }

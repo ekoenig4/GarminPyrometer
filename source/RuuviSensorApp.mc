@@ -44,6 +44,17 @@ class RuuviSensorApp extends Application.AppBase {
         AppBase.initialize();
         mCreatedMs = System.getTimer();
         trace("new app instance " + mCreatedMs);
+        try {
+            var ds = System.getDeviceSettings();
+            var fw = ds.firmwareVersion;
+            var mv = ds.monkeyVersion;
+            vtrace("device " + ds.partNumber
+                + " firmware " + ((fw != null && fw.size() >= 2) ? (fw[0] + "." + fw[1]) : "?")
+                + " monkey " + ((mv != null && mv.size() >= 3) ? (mv[0] + "." + mv[1] + "." + mv[2]) : "?")
+                + ", " + memText());
+        } catch (e) {
+            vtrace("device info unavailable: " + e.getErrorMessage());
+        }
     }
 
     //! Called when the app starts (data field or settings menu).
@@ -134,12 +145,15 @@ class RuuviSensorApp extends Application.AppBase {
             return;
         }
         try {
+            vtrace("starting scanner, " + memText());
             var scanner = new RuuviScanner();
             Ble.setDelegate(scanner);
             mScanner = scanner;
             scanner.start();
+            vtrace("scanner started, " + memText());
         } catch (e) {
             System.println("RuuviSensor: BLE start failed: " + e.getErrorMessage());
+            e.printStackTrace();
         }
     }
 
@@ -157,6 +171,24 @@ class RuuviSensorApp extends Application.AppBase {
 //! @param msg Message
 function trace(msg as String) as Void {
     System.println("RuuviSensor " + System.getTimer() + ": " + msg);
+}
+
+//! Set to false to silence the verbose diagnostics (vtrace) in the log.
+const VERBOSE = true;
+
+//! Verbose diagnostic line, written like trace() but prefixed "V" and only
+//! when VERBOSE is on. Callers must rate-limit: the device log file is small.
+//! @param msg Message
+function vtrace(msg as String) as Void {
+    if (VERBOSE) {
+        System.println("RuuviSensor V " + System.getTimer() + ": " + msg);
+    }
+}
+
+//! @return Free memory and used memory in bytes, as text for the log
+function memText() as String {
+    var s = System.getSystemStats();
+    return "mem free " + s.freeMemory + " used " + s.usedMemory;
 }
 
 //! Returns the running application instance.
