@@ -134,8 +134,8 @@ Manufacturer data (company `0x0499`) after the company id:
 | Value | Meaning |
 | --- | --- |
 | reading | Latest broadcast; `?` after the unit when older than 30 s |
-| `---` | No broadcast from that sensor for 60 s (see [Update rate](#update-rate-and-scan-watchdog)) |
-| `SCAN 2 found` | Sensor not heard yet; 2 Ruuvi tags heard in the last 30 s |
+| `SEARCHING` | Sensor not heard yet (or not for 60 s); the scan started or restarted less than 6 s ago |
+| `NOT FOUND` | Still nothing heard after the search window. The scan watchdog restarts the scan (see [Update rate](#update-rate-and-scan-watchdog)), which shows `SEARCHING` again, and so on until the sensor is heard |
 | `SCAN OFF` / `SCAN ERR n` | Not scanning (retrying) / the system refused to scan |
 | `NO SENSORS …` | The sensor list is empty (status as above) |
 | `NONE SHOWN` | Every sensor is switched off under **Display** |
@@ -150,13 +150,17 @@ most 1–2 s old. Readings come only from BLE scan results, so the scanner
 keeps the scan alive:
 
 - If the system reports the scan off, it is requested again after 2 s.
-- **Watchdog:** if no *displayed* sensor (switched on under **Display**) has
-  been heard for 6 s, the scan is switched off and back on a second later, in case the system stopped
-  delivering results without saying so. While still nothing is heard, the
+- **Watchdog (per sensor):** each *displayed* sensor (switched on under
+  **Display**) is watched on its own. If one has not been heard for 6 s, the
+  scan is switched off and back on a second later, in case the system stopped
+  delivering results without saying so, and that sensor shows `SEARCHING`
+  again. Each sensor counts its own restarts that did not bring it back: its
   next restarts wait 10 s, 20 s, then every 30 s, so tags that are simply out
-  of range do not keep the scan restarting. Sensors that are switched off
-  under Display (only logged) never trigger a restart, and with no sensor
-  displayed the watchdog is off.
+  of range do not keep the scan restarting. A sensor that is being heard is
+  not affected (it only loses about a second during a restart) and does not
+  count a retry. Sensors that are switched off under Display (only logged)
+  are never retried and never trigger a restart, and with no sensor displayed
+  the watchdog is off.
 
 With the lifecycle log enabled (below), the scanner also logs what it sees,
 which shows whether a `---` came from the scan or from the tag. An

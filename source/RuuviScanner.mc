@@ -65,15 +65,21 @@ class RuuviScanner extends Ble.BleDelegate {
     private var mLastPublishMs as Number = 0;
     private var mLastReloadMs as Number = 0;
 
-    // Watchdog: whether any sensor is displayed, last advert from a
-    // displayed sensor, last restart, restarts since a displayed sensor was
-    // last heard, and an off -> on restart in progress (the scan is switched
-    // back on at the next tick).
+    // Watchdog: whether any sensor is displayed, last restart, and an
+    // off -> on restart in progress (the scan is switched back on at the next
+    // tick). There is one scan, but the watchdog works per displayed sensor:
+    //   mSearchStart[mac]  start of that sensor's current search: scanner
+    //                      start, the sensor being switched on, or a restart.
+    //                      A sensor not heard within RuuviWatchdog.STALL_MS of
+    //                      its last broadcast / search start is NOT FOUND.
+    //   mFails[mac]        restarts in a row that did not bring it back
+    //                      (sets the wait before the next restart it asks for)
+    // Any displayed sensor that is stalled can ask for a restart.
     private var mHasShown as Boolean = false;
-    private var mLastShownMs as Number = 0;
     private var mLastRestartMs as Number = 0;
-    private var mFailedRestarts as Number = 0;
     private var mRestartPending as Boolean = false;
+    private var mSearchStart as Dictionary<String, Number> = {} as Dictionary<String, Number>;
+    private var mFails as Dictionary<String, Number> = {} as Dictionary<String, Number>;
 
     // Diagnostics: totals since the last summary, and restarts overall.
     private var mAdverts as Number = 0;          // every scan result
@@ -100,11 +106,68 @@ class RuuviScanner extends Ble.BleDelegate {
         mSeen = {} as Dictionary<String, Array>;
         var now = System.getTimer();
         mLastReloadMs = now;
-        mHasShown = RuuviConfig.visibleIndices(mDevices).size() > 0;
-        mLastShownMs = now;
         mLastRestartMs = now;
         mLastStatsMs = now;
+        syncShown(now);
         logDevices();
+    }
+
+    //! Brings the per-sensor watchdog state in line with the sensor list: a
+    //! sensor that has just become displayed starts its search now, one that
+    //! is no longer displayed (or removed) is forgotten.
+    //! @param now System.getTimer()
+    private function syncShown(now as Number) as Void {
+        var shown = RuuviConfig.visibleIndices(mDevices);
+        mHasShown = shown.size() > 0;
+        var keep = {} as Dictionary<String, Boolean>;
+        for (var i = 0; i < shown.size(); i++) {
+            var mac = mDevices[shown[i]][RuuviConfig.F_MAC] as String;
+            keep[mac] = true;
+            if (!mSearchStart.hasKey(mac)) {
+                mSearchStart[mac] = now;
+                mFails[mac] = 0;
+            }
+        }
+        var keys = mSearchStart.keys();
+        for (var i = 0; i < keys.size(); i++) {
+            if (!keep.hasKey(keys[i])) {
+                mSearchStart.remove(keys[i]);
+                mFails.remove(keys[i]);
+            }
+        }
+    }
+
+    //! @param mac 12 hex digits of a displayed sensor
+    //! @param now System.getTimer()
+    //! @return Time since the sensor was last heard or its search began
+    private function silentMs(mac as String, now as Number) as Number {
+        var ref = mSearchStart[mac];
+        var t = (ref != null) ? ref : now;
+        var reading = mReadings[mac];
+        if (reading != null && (reading[3] as Number) > t) {
+            t = reading[3] as Number;
+        }
+        return now - t;
+    }
+
+    //! @param now System.getTimer()
+    //! @return true if any displayed sensor is stalled and its restart wait
+    //!         (which grows with its failed restarts) is over
+    private function restartDue(now as Number) as Boolean {
+        for (var i = 0; i < mDevices.size(); i++) {
+            var dev = mDevices[i];
+            if (dev[RuuviConfig.F_VISIBLE] != true) {
+                continue;
+            }
+            var mac = dev[RuuviConfig.F_MAC] as String;
+            var fails = mFails[mac];
+            var silent = silentMs(mac, now);
+            // restartDue() takes timestamps; express the silence as one.
+            if (RuuviWatchdog.restartDue(now, now - silent, mLastRestartMs, (fails != null) ? fails : 0)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     //! Verbose: logs the sensor list when it differs from the last logged one.
@@ -144,14 +207,8 @@ class RuuviScanner extends Ble.BleDelegate {
         var now = System.getTimer();
         mDevices = RuuviConfig.loadDevices();
         mLastReloadMs = now;
-        var hasShown = RuuviConfig.visibleIndices(mDevices).size() > 0;
-        if (hasShown && !mHasShown) {
-            // A sensor was just switched on: give it STALL_MS before the
-            // watchdog counts it as silent.
-            mLastShownMs = now;
-            mFailedRestarts = 0;
-        }
-        mHasShown = hasShown;
+        // A sensor just switched on gets STALL_MS before it counts as silent.
+        syncShown(now);
         logDevices();
     }
 
@@ -171,8 +228,7 @@ class RuuviScanner extends Ble.BleDelegate {
             setScanning(true);
         } else if (!mScanning && !mEnded && (now - mLastScanRequestMs) >= SCAN_RETRY_MS) {
             setScanning(true);
-        } else if (mScanning && !mEnded && mHasShown
-                && RuuviWatchdog.restartDue(now, mLastShownMs, mLastRestartMs, mFailedRestarts)) {
+        } else if (mScanning && !mEnded && mHasShown && restartDue(now)) {
             restartScan(now);
         }
 
@@ -213,6 +269,22 @@ class RuuviScanner extends Ble.BleDelegate {
             return "OFF";
         }
         return countRecent(System.getTimer()) + " found";
+    }
+
+    //! Text for a displayed sensor that has no usable reading:
+    //!   "SEARCHING"   scanning, and the sensor was last heard / its search
+    //!                 began less than STALL_MS ago
+    //!   "NOT FOUND"   silent for longer; the watchdog restarts the scan
+    //!                 (this sensor asks for it), which starts a new search
+    //!   "SCAN OFF" / "SCAN ERR n"   the scan itself is not running
+    //! @param mac 12 hex digits of the sensor
+    //! @return Status text
+    function getSearchText(mac as String) as String {
+        if (mScanError != null || !mScanning) {
+            return "SCAN " + getStatus();
+        }
+        var searching = silentMs(mac, System.getTimer()) < RuuviWatchdog.STALL_MS;
+        return searching ? "SEARCHING" : "NOT FOUND";
     }
 
     // ---------------------------------------------------------------------
@@ -451,8 +523,7 @@ class RuuviScanner extends Ble.BleDelegate {
     private function noteListedAdvert(idx as Number, mac as String, now as Number) as Void {
         mListedAdverts++;
         if (mDevices[idx][RuuviConfig.F_VISIBLE] == true) {
-            mLastShownMs = now;
-            mFailedRestarts = 0;
+            mFails[mac] = 0;   // found: its restarts-in-a-row start over
         }
         var prev = mReadings[mac];
         if (prev == null) {
@@ -467,10 +538,24 @@ class RuuviScanner extends Ble.BleDelegate {
     //! time (about a second later).
     //! @param now System.getTimer()
     private function restartScan(now as Number) as Void {
-        trace("scan restart, no displayed sensor heard for " + ((now - mLastShownMs) / 1000)
-            + " s (restart " + (mFailedRestarts + 1) + " in a row)");
+        // Every displayed sensor that is silent starts a new search and has
+        // one more restart that did not help it; sensors being heard are left
+        // alone (they only lose about a second).
+        var names = "";
+        for (var i = 0; i < mDevices.size(); i++) {
+            var dev = mDevices[i];
+            var mac = dev[RuuviConfig.F_MAC] as String;
+            if (dev[RuuviConfig.F_VISIBLE] != true || silentMs(mac, now) < RuuviWatchdog.STALL_MS) {
+                continue;
+            }
+            var fails = mFails[mac];
+            fails = (fails != null) ? fails + 1 : 1;
+            mFails[mac] = fails;
+            mSearchStart[mac] = now;
+            names += " " + dev[RuuviConfig.F_NAME] + "(" + fails + ")";
+        }
+        trace("scan restart, not found:" + names);
         mRestarts++;
-        mFailedRestarts++;
         mLastRestartMs = now;
         mRestartPending = true;
         setScanning(false);
@@ -481,10 +566,15 @@ class RuuviScanner extends Ble.BleDelegate {
     private function logStats(now as Number) as Void {
         trace("scan " + (mScanning ? "on" : "off") + " adverts " + mAdverts + " ruuvi " + mRuuviAdverts
             + " listed " + mListedAdverts + " in " + ((now - mLastStatsMs) / 1000) + " s, restarts "
-            + mRestarts + ", last displayed " + ((now - mLastShownMs) / 1000) + " s ago");
+            + mRestarts);
+        var skeys = mSearchStart.keys();
+        for (var i = 0; i < skeys.size(); i++) {
+            vtrace("displayed " + skeys[i] + " silent " + (silentMs(skeys[i], now) / 1000)
+                + " s, failed restarts " + mFails[skeys[i]]);
+        }
         vtrace("stats batches " + mBatches + " non-ruuvi " + mNonRuuvi + " seen " + mSeen.size()
             + " recent " + countRecent(now) + " readings " + mReadings.size()
-            + " status " + getStatus() + " failedRestarts " + mFailedRestarts
+            + " status " + getStatus()
             + " restartPending " + mRestartPending + " lastScanRequest "
             + ((now - mLastScanRequestMs) / 1000) + " s ago, " + memText());
         var keys = mReadings.keys();

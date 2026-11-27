@@ -13,8 +13,10 @@
 //
 //     23.5 °C               Show = Temperature (the default)
 //     T:23.5 H:61 P:1013    Show = All
-//     SCAN 3 found          not heard yet
-//     ---                   no broadcast for 60 s
+//     SEARCHING             not heard yet, scan just (re)started
+//     NOT FOUND             not heard after the search window; the scan is
+//                           restarted and searches again (also after no
+//                           broadcast for 60 s)
 //
 // The cells are laid out in the grid (columns x rows) that gives the
 // largest value font in the space the field has. The field is drawn by hand
@@ -139,7 +141,7 @@ class RuuviSensorView extends WatchUi.DataField {
             for (var i = 0; i < shown.size(); i++) {
                 var dev = devices[shown[i]];
                 var mac = dev[RuuviConfig.F_MAC] as String;
-                var cell = formatReading(scanner.getReading(mac), dev[RuuviConfig.F_SHOW] as Number,
+                var cell = formatReading(mac, scanner.getReading(mac), dev[RuuviConfig.F_SHOW] as Number,
                     scanner, now);
                 cell[C_LABEL] = dev[RuuviConfig.F_NAME] as String;
                 cells.add(cell);
@@ -503,19 +505,20 @@ class RuuviSensorView extends WatchUi.DataField {
     }
 
     //! Prepares the value for one sensor (the caller sets its name).
+    //! @param mac     12 hex digits of the sensor
     //! @param reading [tempC, humidity, hPa, timerMs] or null if not heard yet
     //! @param show    RuuviConfig.SHOW_* value
     //! @param scanner Scanner (for the status text)
     //! @param now     System.getTimer()
     //! @return Cell [label, value, unit, numeric] with an empty label
-    private function formatReading(reading as Array?, show as Number, scanner as RuuviScanner,
-            now as Number) as Array {
+    private function formatReading(mac as String, reading as Array?, show as Number,
+            scanner as RuuviScanner, now as Number) as Array {
         if (reading == null) {
-            return statusCell("", "SCAN " + scanner.getStatus());
+            return statusCell("", scanner.getSearchText(mac));
         }
         var age = now - (reading[3] as Number);
         if (age > LOST_DATA_MS) {
-            return statusCell("", "---");
+            return statusCell("", scanner.getSearchText(mac));
         }
 
         var t = reading[0] as Float;

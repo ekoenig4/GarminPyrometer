@@ -109,9 +109,14 @@ unplugged.
 - **FIT invalid value** is a float with bits `0xFFFFFFFF`
   (`mFitInvalid`), written whenever a sensor is hidden, removed or silent
   for 60 s.
-- **Watchdog:** only *displayed* sensors count; restart after 6 s of silence,
-  then back off 10 s / 20 s / 30 s (`RuuviWatchdog`). Stale marker `?` after
-  30 s, `---` and FIT gap after 60 s.
+- **Watchdog:** per *displayed* sensor (`mSearchStart` / `mFails` in the
+  scanner, keyed by MAC, kept in step with the list by `syncShown()`); hidden
+  sensors are never retried. One scan serves all sensors, so any stalled
+  displayed sensor can request a restart after 6 s of silence, with its own
+  back-off of 10 s / 20 s / 30 s (`RuuviWatchdog`). A restart only counts a
+  failed retry for sensors that are silent. Display text comes from
+  `getSearchText(mac)` (`SEARCHING` / `NOT FOUND`). Stale marker `?` after
+  30 s and FIT gap after 60 s.
 - **Rendering:** `onUpdate()` must never throw (an uncaught error replaces the
   field with the app icon), so it and `compute()` are wrapped in try/catch.
 - **Compiler quirk:** monkeyc 9.2 can abort with "Redefinition of label" for
