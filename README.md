@@ -77,10 +77,13 @@ FIT file (see [Activity logging](#activity-logging-fit)).
 On the Montana touchscreen the title-bar back arrow needs two taps (the first
 only highlights it).
 
-**Known Montana issue:** after the on-device settings menu closes, the
-data field may show the app icon instead of data, and the settings menu may
-not open again. Re-add the data field (pick RuuviSensor for that field again)
-or restart the Montana. The cause is not known yet; see below.
+**Montana behaviour:** after you confirm a settings change, the Montana
+restarts the data field. The restart does not create the activity's FIT fields
+again (that crashed the field and showed the "IQ!" icon), so the field keeps
+showing data, but **temperatures are not logged to the FIT file again until
+the next time the data field starts**. If the field still shows the app icon,
+re-add the data field (pick RuuviSensor for that field again) or restart the
+Montana. See below for how to trace it.
 
 ### Tracing the settings lifecycle on the Montana
 

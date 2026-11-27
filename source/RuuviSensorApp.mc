@@ -13,6 +13,7 @@
 import Toybox.Application;
 import Toybox.Lang;
 import Toybox.System;
+import Toybox.Time;
 import Toybox.WatchUi;
 using Toybox.BluetoothLowEnergy as Ble;
 
@@ -70,6 +71,15 @@ class RuuviSensorApp extends Application.AppBase {
     //! @param state Shutdown arguments (unused)
     function onStop(state as Dictionary?) as Void {
         trace("onStop, instance " + mCreatedMs + ", settings mode " + mSettingsMode);
+        if (mSettingsMode) {
+            // The device restarts the data field (a new instance) after the
+            // settings menu closes; note when, so that instance does not try
+            // to create FIT fields again (see RuuviSensorView).
+            try {
+                Application.Storage.setValue(SETTINGS_CLOSED_KEY, Time.now().value());
+            } catch (e) {
+            }
+        }
         var scanner = mScanner;
         mScanner = null;
         mViewStartMs = 0;
@@ -104,12 +114,20 @@ class RuuviSensorApp extends Application.AppBase {
 
     //! Re-reads units and the sensor list.
     function applySettings() as Void {
-        loadUnits();
-        var scanner = mScanner;
-        if (scanner != null) {
-            scanner.reloadDevices();
+        vtrace("applySettings begin, instance " + mCreatedMs + ", scanner "
+            + (mScanner != null) + ", settings mode " + mSettingsMode + ", " + memText());
+        try {
+            loadUnits();
+            var scanner = mScanner;
+            if (scanner != null) {
+                scanner.reloadDevices();
+            }
+            WatchUi.requestUpdate();
+        } catch (e) {
+            System.println("RuuviSensor: applySettings error: " + e.getErrorMessage());
+            e.printStackTrace();
         }
-        WatchUi.requestUpdate();
+        vtrace("applySettings done");
     }
 
     //! Returns the scanner, starting BLE once BLE_START_DELAY_MS has passed
@@ -170,8 +188,18 @@ class RuuviSensorApp extends Application.AppBase {
 //! so the order of events across app instances can be followed.
 //! @param msg Message
 function trace(msg as String) as Void {
-    System.println("RuuviSensor " + System.getTimer() + ": " + msg);
+    System.println("RuuviSensor " + System.getTimer() + " " + clockText() + ": " + msg);
 }
+
+//! @return Local wall-clock time hh:mm:ss, to line log lines up with the
+//!         crash log (CIQ_LOG.YML, UTC) and with what was done on the device
+function clockText() as String {
+    var c = System.getClockTime();
+    return c.hour.format("%02d") + ":" + c.min.format("%02d") + ":" + c.sec.format("%02d");
+}
+
+//! Storage key: epoch seconds when the settings menu instance last stopped.
+const SETTINGS_CLOSED_KEY = "settingsClosedAt";
 
 //! Set to false to silence the verbose diagnostics (vtrace) in the log.
 const VERBOSE = true;
@@ -181,7 +209,7 @@ const VERBOSE = true;
 //! @param msg Message
 function vtrace(msg as String) as Void {
     if (VERBOSE) {
-        System.println("RuuviSensor V " + System.getTimer() + ": " + msg);
+        System.println("RuuviSensor V " + System.getTimer() + " " + clockText() + ": " + msg);
     }
 }
 

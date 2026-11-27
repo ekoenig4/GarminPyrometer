@@ -73,6 +73,12 @@ the field description; FIT's invalid float arrives as NaN. Decode with a fresh
 - Unit tests: see README "Unit tests" (`--unit-test`, run `monkeydo` from
   PowerShell or cmd, not Git Bash).
 
+**Dev loop rule:** end (discard) the activity on the Montana, or restart it,
+before each deploy/test run. A start of the data field in an activity that
+already has FIT fields from an earlier instance crashes in `createField`
+(`IQ!` icon, no recovery until the activity ends); seen three times on
+2026-11-27, always at the first field.
+
 ## Reading the log
 
 The device writes `System.println` output to `GARMIN\Apps\LOGS\<app name>.TXT`
@@ -141,9 +147,19 @@ unplugged.
   `"+?"`). Avoid punctuation-only literals.
 - **Tag name** is usually not received (scan response); the fallback label is
   `Ruuvi XXXX` (last 4 MAC hex digits).
-- **Known Montana issue:** after the settings menu closes, the field may show
-  the app icon and the menu may not reopen. Cause unknown; the lifecycle
-  trace is the investigation tool. A restart or re-adding the field recovers.
+- **Settings change restarts the data field (found 2026-11-27 from a device
+  log):** confirming a settings change makes the device stop the settings
+  instance (`onStop`, settings mode true) and, some seconds later, start a
+  *new* app instance (`getInitialView`). Creating the FIT fields again in that
+  instance failed fatally in `createField` ("Failed invoking <symbol>",
+  `CIQ_LOG.YML`), leaving the "IQ!" icon. The inferred cause is that the
+  activity already has those fields from the first instance (not proven).
+  Fix: `onStop` stores `settingsClosedAt`; `restartedAfterSettings()` in the
+  view skips FIT field creation for a start within 180 s of it, or while the
+  activity timer is running/paused, so the field keeps displaying but has **no
+  FIT logging until the next start**. Whether the old instance's fields keep
+  recording is unknown. Re-test this on the device; if logging must survive a
+  settings change, try creating the fields under new ids instead.
 - In the simulator use Settings -> Trigger App Settings to open the menu
   (and Timeout App Settings before triggering it again).
 

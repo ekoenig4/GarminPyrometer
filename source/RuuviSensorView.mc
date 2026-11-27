@@ -32,6 +32,7 @@ import Toybox.FitContributor;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.System;
+import Toybox.Time;
 import Toybox.WatchUi;
 
 class RuuviSensorView extends WatchUi.DataField {
@@ -43,6 +44,10 @@ class RuuviSensorView extends WatchUi.DataField {
 
     // Header when the list is empty.
     private const APP_LABEL = "RuuviSensor";
+
+    // A start this soon after the settings menu stopped is the restart that
+    // follows a settings change (the device started it 18 s later in a test).
+    private const RESTART_WINDOW_S = 180;
 
     // Storage key of the "FIT field creation in progress" marker.
     private const FIT_GUARD_KEY = "fitGuard2";
@@ -79,6 +84,11 @@ class RuuviSensorView extends WatchUi.DataField {
     private var mFitFields as Array<FitContributor.Field>;
     private var mFitMacs as Array<String?>;
 
+    // Verbose: log the first compute() / onUpdate() after each onShow().
+    private var mLogNextCompute as Boolean = false;
+    private var mLogNextDraw as Boolean = false;
+    private var mComputeCount as Number = 0;
+
     // Verbose snapshot of the FIT slots every SNAPSHOT_MS.
     private const SNAPSHOT_MS = 10000;
     private var mLastSnapMs as Number = 0;
@@ -101,6 +111,8 @@ class RuuviSensorView extends WatchUi.DataField {
     //! The field is shown (also when the settings menu above it closes).
     function onShow() as Void {
         trace("view onShow");
+        mLogNextCompute = true;
+        mLogNextDraw = true;
     }
 
     //! The field is hidden (also when the settings menu opens above it).
@@ -112,6 +124,16 @@ class RuuviSensorView extends WatchUi.DataField {
     //! temperatures and prepares a cell for each visible sensor.
     //! @param info Activity info (unused; data comes from BLE)
     function compute(info as Activity.Info) as Void {
+        if (mLogNextCompute) {
+            mLogNextCompute = false;
+            vtrace("first compute after onShow");
+        }
+        // Heartbeat: every 3 s for the first minute of this instance, to see
+        // exactly when it stops running (e.g. after a settings restart).
+        mComputeCount++;
+        if (mComputeCount <= 60 && (mComputeCount % 3) == 0) {
+            vtrace("alive, compute #" + mComputeCount);
+        }
         // BLE starts a few seconds after the field does (see RuuviSensorApp).
         var app = getApp();
         var scanner = app.ensureScanner();
@@ -159,6 +181,10 @@ class RuuviSensorView extends WatchUi.DataField {
     //! field colours.
     //! @param dc Device context
     function onUpdate(dc as Graphics.Dc) as Void {
+        if (mLogNextDraw) {
+            mLogNextDraw = false;
+            vtrace("first onUpdate after onShow, " + dc.getWidth() + "x" + dc.getHeight());
+        }
         try {
             draw(dc);
         } catch (e) {
@@ -193,6 +219,21 @@ class RuuviSensorView extends WatchUi.DataField {
         // The marker holds the slot being created; if it is still there, the
         // last start died on that slot, so only the slots before it are
         // created from now on (the limit is remembered across starts).
+        if (restartedAfterSettings()) {
+            // Creating the fields again crashes the app ("IQ!" icon, fatal
+            // "Failed invoking <symbol>" in createField, seen on the Montana
+            // after confirming a settings change): the device restarts the
+            // data field and the activity already has these fields. The
+            // field keeps displaying; FIT logging resumes at the next start.
+            trace("restart after settings change: FIT fields not created, no FIT logging until the next start");
+            try {
+                // A crash marker left by an earlier failed restart would
+                // make the next normal start skip its fields.
+                Application.Storage.deleteValue(FIT_GUARD_KEY);
+            } catch (e) {
+            }
+            return;
+        }
         var limit = RuuviConfig.MAX_DEVICES;
         try {
             // Keys of older builds: a "limit 0" saved by a crash that has
@@ -250,6 +291,35 @@ class RuuviSensorView extends WatchUi.DataField {
             Application.Storage.deleteValue(FIT_GUARD_KEY);
         } catch (e) {
         }
+    }
+
+    //! Whether this instance is the restart of the data field that follows a
+    //! settings change: the settings menu instance stopped less than
+    //! RESTART_WINDOW_S ago, or an activity is already running or paused.
+    //! The stop time is consumed, so it counts for one start only.
+    //! @return true if FIT fields must not be created
+    private function restartedAfterSettings() as Boolean {
+        var skip = false;
+        try {
+            var closedAt = Application.Storage.getValue(SETTINGS_CLOSED_KEY);
+            Application.Storage.deleteValue(SETTINGS_CLOSED_KEY);
+            if (closedAt instanceof Number) {
+                var age = Time.now().value() - closedAt;
+                vtrace("settings menu closed " + age + " s ago");
+                skip = (age >= 0 && age <= RESTART_WINDOW_S);
+            }
+        } catch (e) {
+        }
+        try {
+            var info = Activity.getActivityInfo();
+            var state = (info != null) ? info.timerState : null;
+            vtrace("activity timer state " + state);
+            if (state == Activity.TIMER_STATE_ON || state == Activity.TIMER_STATE_PAUSED) {
+                skip = true;
+            }
+        } catch (e) {
+        }
+        return skip;
     }
 
     //! @param name  Sensor name
