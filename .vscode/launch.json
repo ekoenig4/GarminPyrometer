@@ -1,0 +1,11 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run - Montana",
+      "type": "monkeyc",
+      "request": "launch",
+      "device": "montana7xx",
+    }
+  ]
+}

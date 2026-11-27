@@ -25,6 +25,7 @@
 // activity's FIT file (see setupFitFields() and logTemperatures()).
 //
 import Toybox.Activity;
+import Toybox.Application;
 import Toybox.FitContributor;
 import Toybox.Graphics;
 import Toybox.Lang;
@@ -40,6 +41,11 @@ class RuuviSensorView extends WatchUi.DataField {
 
     // Header when the list is empty.
     private const APP_LABEL = "RuuviSensor";
+
+    // Storage key of the "FIT field creation in progress" marker.
+    private const FIT_GUARD_KEY = "fitGuard";
+    // Storage key of the number of FIT fields known to be creatable.
+    private const FIT_LIMIT_KEY = "fitLimit";
 
     // Value fonts, largest first. Number fonts only contain digits and a few
     // symbols, so they are used for plain numbers only. FONT_NUMBER_THAI_HOT
@@ -66,20 +72,21 @@ class RuuviSensorView extends WatchUi.DataField {
     // sensor, or a single status cell.
     private var mCells as Array<Array>;
 
-    // FIT temperature fields (id = list position) and the MAC each logs.
+    // FIT temperature fields (id = slot 0..MAX_DEVICES-1) and the MAC each
+    // logs (null = slot not claimed by a sensor yet).
     private var mFitFields as Array<FitContributor.Field>;
-    private var mFitMacs as Array<String>;
+    private var mFitMacs as Array<String?>;
 
     // Float with the bit pattern 0xFFFFFFFF, FIT's "invalid" float32 value:
     // logged while a sensor has no reading.
     private var mFitInvalid as Float;
 
-    //! Constructor. Creates the FIT fields for the sensors listed now.
+    //! Constructor. Creates the FIT fields (one per possible sensor).
     function initialize() {
         DataField.initialize();
         mCells = [statusCell(APP_LABEL, "")] as Array<Array>;
         mFitFields = [] as Array<FitContributor.Field>;
-        mFitMacs = [] as Array<String>;
+        mFitMacs = [] as Array<String?>;
         mFitInvalid = [0xFF, 0xFF, 0xFF, 0xFF]b.decodeNumber(Lang.NUMBER_FORMAT_FLOAT, {}) as Float;
         setupFitFields(RuuviConfig.loadDevices());
         trace("view created, " + mFitFields.size() + " FIT fields");
@@ -158,25 +165,61 @@ class RuuviSensorView extends WatchUi.DataField {
     // FIT logging
     // ---------------------------------------------------------------------
 
-    //! Creates one FIT temperature field (°C, record level) per listed
-    //! sensor, displayed or not, once when the field starts: fields are only
-    //! created here, as in Garmin's samples, never during the activity. The
-    //! field id is the sensor's list position, matching the fitField entries
-    //! in resources/fit/fit.xml, and the field name is the sensor's name.
-    //! Which fields get values is decided by logTemperatures().
+    //! Creates MAX_DEVICES FIT temperature fields (°C, record level) once
+    //! when the field starts: fields are only created here, as in Garmin's
+    //! samples, never during the activity. All slots are created even when
+    //! fewer sensors are listed, because the list is usually filled from the
+    //! settings menu while this field is already running (the view is not
+    //! recreated when the menu closes); with one field per listed sensor
+    //! those sensors were displayed but never logged. Slot i starts out
+    //! claimed by the sensor at list position i, named after it; empty slots
+    //! are named "sensor N" and claimed by sensors added later (see
+    //! claimFitSlots()). The field id matches the fitField entries in
+    //! resources/fit/fit.xml. Which fields get values is decided by
+    //! logTemperatures().
     //! @param devices Sensor list
     private function setupFitFields(devices as Array<Array>) as Void {
-        for (var i = 0; i < devices.size() && i < RuuviConfig.MAX_DEVICES; i++) {
+        // createField() can fail with a fatal error that try/catch cannot
+        // stop (seen on the Montana, CIQ 6.0.2), leaving only the app icon.
+        // Leave a marker before each slot and remove it afterwards.
+        // The marker holds the slot being created; if it is still there, the
+        // last start died on that slot, so only the slots before it are
+        // created from now on (the limit is remembered across starts).
+        var limit = RuuviConfig.MAX_DEVICES;
+        try {
+            var tried = Application.Storage.getValue(FIT_GUARD_KEY);
+            var saved = Application.Storage.getValue(FIT_LIMIT_KEY);
+            if (saved instanceof Number) {
+                limit = saved;
+            }
+            if (tried instanceof Number && tried < limit) {
+                limit = tried;
+                Application.Storage.setValue(FIT_LIMIT_KEY, limit);
+                System.println("RuuviSensor: FIT field " + tried + " crashed last time, limit " + limit);
+            }
+        } catch (e) {
+        }
+        for (var i = 0; i < limit; i++) {
+            var listed = i < devices.size();
             try {
-                var field = createField(fitFieldName(devices[i][RuuviConfig.F_NAME] as String, i), i,
+                Application.Storage.setValue(FIT_GUARD_KEY, i);
+            } catch (e) {
+            }
+            try {
+                var name = listed ? (devices[i][RuuviConfig.F_NAME] as String) : "";
+                var field = createField(fitFieldName(name, i), i,
                     FitContributor.DATA_TYPE_FLOAT,
-                    { :mesgType => FitContributor.MESG_TYPE_RECORD, :units => "°C" });
+                    { :mesgType => FitContributor.MESG_TYPE_RECORD, :units => "C" });
                 field.setData(mFitInvalid);
                 mFitFields.add(field);
-                mFitMacs.add(devices[i][RuuviConfig.F_MAC] as String);
+                mFitMacs.add(listed ? (devices[i][RuuviConfig.F_MAC] as String) : null);
             } catch (e) {
                 System.println("RuuviSensor: cannot create FIT field " + i + ": " + e.getErrorMessage());
             }
+        }
+        try {
+            Application.Storage.deleteValue(FIT_GUARD_KEY);
+        } catch (e) {
         }
     }
 
@@ -185,30 +228,54 @@ class RuuviSensorView extends WatchUi.DataField {
     //! @return FIT field name: the sensor's name, at most 16 characters
     //!         ("sensor 1" etc. if the name is empty)
     private function fitFieldName(name as String, index as Number) as String {
-        if (name.length() == 0) {
-            return "sensor " + (index + 1);
+        // createField() limits the name to 16 *bytes* and a bad name is a
+        // fatal "Failed invoking <symbol>" that try/catch cannot stop, so keep
+        // printable ASCII only (1 byte per character) and cut to 16.
+        var out = "";
+        var chars = name.toCharArray();
+        for (var i = 0; i < chars.size() && out.length() < 16; i++) {
+            var code = chars[i].toNumber();
+            if (code >= 32 && code < 127) {
+                out += chars[i].toString();
+            }
         }
-        return (name.length() > 16) ? name.substring(0, 16) : name;
+        out = out.length() > 0 ? out : ("sensor " + (index + 1));
+        return out;
     }
 
     //! Logs the displayed sensors: each FIT field gets its sensor's latest
     //! temperature (°C), or FIT's invalid value (a gap) while the sensor is
     //! switched off under Display, removed, or not heard for LOST_DATA_MS.
     //! Switching a sensor on or off takes effect at once; a sensor added to
-    //! the list during the activity has no field until the field restarts.
+    //! the list during the activity is logged in the first free slot.
     //! @param scanner Scanner
     //! @param now     System.getTimer()
     private function logTemperatures(scanner as RuuviScanner, now as Number) as Void {
         var devices = scanner.getDevices();
+        claimFitSlots(devices);
         for (var i = 0; i < mFitFields.size(); i++) {
-            var idx = RuuviConfig.findDevice(devices, mFitMacs[i]);
+            var mac = mFitMacs[i];
+            var idx = (mac != null) ? RuuviConfig.findDevice(devices, mac) : -1;
             var reading = (idx >= 0 && devices[idx][RuuviConfig.F_VISIBLE] == true)
-                ? scanner.getReading(mFitMacs[i]) : null;
+                ? scanner.getReading(mac as String) : null;
             if (reading != null && (now - (reading[3] as Number)) <= LOST_DATA_MS) {
                 mFitFields[i].setData(reading[0] as Float);
             } else {
                 mFitFields[i].setData(mFitInvalid);
             }
+        }
+    }
+
+    //! Gives each listed sensor that has no FIT slot yet the first unclaimed
+    //! slot. A slot keeps its sensor for the rest of the activity (also if
+    //! the sensor is removed), so a field never switches sensors mid-file.
+    //! @param devices Sensor list
+    private function claimFitSlots(devices as Array<Array>) as Void {
+        var claimed = RuuviConfig.claimSlots(mFitMacs, devices);
+        for (var i = 0; i < claimed.size(); i++) {
+            var slot = claimed[i];
+            var idx = RuuviConfig.findDevice(devices, mFitMacs[slot] as String);
+            trace("FIT slot " + (slot + 1) + " now logs " + devices[idx][RuuviConfig.F_NAME]);
         }
     }
 

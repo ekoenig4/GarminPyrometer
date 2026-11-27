@@ -84,8 +84,12 @@ or restart the Montana. The cause is not known yet; see below.
 
 ### Tracing the settings lifecycle on the Montana
 
-Create an empty `GARMIN/APPS/LOGS/RUUVISENSOR.TXT` (same base name as the
-`.prg`) on the Montana. The app then logs each lifecycle step, stamped with
+Create an empty `GARMIN/APPS/LOGS/<PRG NAME>.TXT` on the Montana, where the
+base name is that of the `.prg` file in `GARMIN/APPS` (e.g. `RUUVISENSOR.TXT`
+for `RUUVISENSOR.PRG`, `GARMINPYROMETER.TXT` for `GARMINPYROMETER.PRG`).
+Windows Explorer cannot create a new file directly on an MTP device: create
+the empty `.txt` on the PC and copy it into `LOGS` (create the `LOGS` folder
+first if it is missing). The app then logs each lifecycle step, stamped with
 `System.getTimer()` and the id of the app instance (its creation time):
 
 ```
@@ -183,20 +187,21 @@ switched on under **Display** to the FIT file every record, next to the
 Montana's own data (the `FitContributor` developer fields). Hidden sensors are
 not logged. Details:
 
-- When the data field starts, it creates one FIT field per sensor in the
-  list (up to 8), displayed or not; no fields are created during the
-  activity. Hidden sensors' fields hold only invalid values (empty).
-  Switching a sensor on or off under Display takes effect at once: it is
-  logged from then on, or gets a gap from then on. Field ids 0–7 follow the
-  sensor's position in the list, and each field is named after its sensor
-  in the FIT file (first 16 characters). Garmin Connect labels them
-  "Sensor 1 temperature" … "Sensor 8 temperature".
+- When the data field starts, it creates all 8 FIT fields (ids 0–7); no
+  fields are created during the activity. Field *n* starts out assigned to
+  the sensor at list position *n* and is named after it in the FIT file
+  (first 16 characters); fields with no sensor yet are named `sensor N`.
+  Garmin Connect labels them "Sensor 1 temperature" … "Sensor 8
+  temperature". Unused and hidden sensors' fields hold only invalid values
+  (empty). Switching a sensor on or off under Display takes effect at once:
+  it is logged from then on, or gets a gap from then on.
 - Always °C, whatever the display unit, with one decimal.
 - When a sensor has not been heard for 60 s (the field shows `---`), FIT's
   invalid value is written, so charts show a gap rather than a stale value.
-- Sensors added to the list during an activity have no field yet: they are
-  logged from the next time the data field starts (the next activity, or
-  re-adding the field).
+- Sensors added to the list while the field is running (the usual setup,
+  since the settings menu opens on top of the running field) take the first
+  unused field and are logged from then on. That field keeps its `sensor N`
+  name in the FIT file until the data field next starts.
 - Garmin Connect generally only charts Connect IQ developer fields for apps
   installed from the Connect IQ store. With a sideloaded `.prg`, the data is
   still in the FIT file (`GARMIN/Activities` on the Montana) and readable by

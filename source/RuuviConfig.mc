@@ -161,6 +161,39 @@ module RuuviConfig {
         return out;
     }
 
+    //! Assigns listed sensors to free slots (the view's FIT fields): each
+    //! sensor whose MAC is in no slot takes the first slot holding null, in
+    //! list order, until the slots run out. Slots already holding a MAC keep
+    //! it, also if that sensor is no longer listed.
+    //! @param slots   MAC per slot, null = free (changed in place)
+    //! @param devices Sensor list
+    //! @return Indices of the slots claimed by this call
+    function claimSlots(slots as Array<String?>, devices as Array<Array>) as Array<Number> {
+        var claimed = [] as Array<Number>;
+        for (var d = 0; d < devices.size(); d++) {
+            var mac = devices[d][F_MAC] as String;
+            var free = -1;
+            var taken = false;
+            for (var i = 0; i < slots.size() && !taken; i++) {
+                var slotMac = slots[i];
+                if (slotMac == null) {
+                    free = (free < 0) ? i : free;
+                } else if (mac.equals(slotMac)) {
+                    taken = true;
+                }
+            }
+            if (taken) {
+                continue;
+            }
+            if (free < 0) {
+                break;
+            }
+            slots[free] = mac;
+            claimed.add(free);
+        }
+        return claimed;
+    }
+
     //! @param mac 12 hex digits
     //! @return Stored row for mac, or null
     function getDevice(mac as String) as Array? {

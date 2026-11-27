@@ -241,4 +241,51 @@ module RuuviConfigTest {
         end(saved);
         return ok;
     }
+
+    //! @param macs MACs in list order
+    //! @return Sensor list rows for them
+    function rows(macs as Array<String>) as Array<Array> {
+        var out = [] as Array<Array>;
+        for (var i = 0; i < macs.size(); i++) {
+            out.add([macs[i], "s" + i, RuuviConfig.SHOW_TEMPERATURE, true]);
+        }
+        return out;
+    }
+
+    (:test)
+    function claimSlotsKeepsExistingAndFillsFree(logger as Logger) as Boolean {
+        // Field started with A in slot 0; B and C added while it runs.
+        var slots = [MAC_A, null, null] as Array<String?>;
+        var claimed = RuuviConfig.claimSlots(slots, rows([MAC_A, MAC_B, MAC_C]));
+        var again = RuuviConfig.claimSlots(slots, rows([MAC_A, MAC_B, MAC_C]));
+        return claimed.size() == 2 && claimed[0] == 1 && claimed[1] == 2
+            && MAC_A.equals(slots[0]) && MAC_B.equals(slots[1]) && MAC_C.equals(slots[2])
+            && again.size() == 0;
+    }
+
+    (:test)
+    function claimSlotsFromEmptyStart(logger as Logger) as Boolean {
+        // The list was empty when the field started (the usual first setup).
+        var slots = [null, null] as Array<String?>;
+        var none = RuuviConfig.claimSlots(slots, [] as Array<Array>);
+        var claimed = RuuviConfig.claimSlots(slots, rows([MAC_B]));
+        return none.size() == 0 && claimed.size() == 1 && claimed[0] == 0
+            && MAC_B.equals(slots[0]) && slots[1] == null;
+    }
+
+    (:test)
+    function claimSlotsNeverReassigns(logger as Logger) as Boolean {
+        // A removed and B reordered first: A keeps its slot, no slot moves.
+        var slots = [MAC_A, MAC_B, null] as Array<String?>;
+        var claimed = RuuviConfig.claimSlots(slots, rows([MAC_B, MAC_C]));
+        return claimed.size() == 1 && claimed[0] == 2
+            && MAC_A.equals(slots[0]) && MAC_B.equals(slots[1]) && MAC_C.equals(slots[2]);
+    }
+
+    (:test)
+    function claimSlotsStopsWhenFull(logger as Logger) as Boolean {
+        var slots = [MAC_A] as Array<String?>;
+        var claimed = RuuviConfig.claimSlots(slots, rows([MAC_B, MAC_C]));
+        return claimed.size() == 0 && MAC_A.equals(slots[0]);
+    }
 }
