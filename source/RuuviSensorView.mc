@@ -45,9 +45,9 @@ class RuuviSensorView extends WatchUi.DataField {
     private const APP_LABEL = "RuuviSensor";
 
     // Storage key of the "FIT field creation in progress" marker.
-    private const FIT_GUARD_KEY = "fitGuard";
+    private const FIT_GUARD_KEY = "fitGuard2";
     // Storage key of the number of FIT fields known to be creatable.
-    private const FIT_LIMIT_KEY = "fitLimit";
+    private const FIT_LIMIT_KEY = "fitLimit2";
 
     // Value fonts, largest first. Number fonts only contain digits and a few
     // symbols, so they are used for plain numbers only. FONT_NUMBER_THAI_HOT
@@ -194,18 +194,32 @@ class RuuviSensorView extends WatchUi.DataField {
         // last start died on that slot, so only the slots before it are
         // created from now on (the limit is remembered across starts).
         var limit = RuuviConfig.MAX_DEVICES;
+        try {
+            // Keys of older builds: a "limit 0" saved by a crash that has
+            // since been fixed kept every later start from creating any FIT
+            // field (nothing was logged). The new keys start clean.
+            Application.Storage.deleteValue("fitGuard");
+            Application.Storage.deleteValue("fitLimit");
+        } catch (e) {
+        }
         vtrace("setupFitFields: " + devices.size() + " listed, max " + limit + ", guard "
             + Application.Storage.getValue(FIT_GUARD_KEY) + ", saved limit "
             + Application.Storage.getValue(FIT_LIMIT_KEY));
         try {
             var tried = Application.Storage.getValue(FIT_GUARD_KEY);
             var saved = Application.Storage.getValue(FIT_LIMIT_KEY);
-            if (saved instanceof Number) {
+            // A saved limit below 1 is never trusted (see below).
+            if (saved instanceof Number && saved >= 1 && saved < limit) {
                 limit = saved;
             }
             if (tried instanceof Number && tried < limit) {
                 limit = tried;
-                Application.Storage.setValue(FIT_LIMIT_KEY, limit);
+                if (limit >= 1) {
+                    Application.Storage.setValue(FIT_LIMIT_KEY, limit);
+                }
+                // A crash on slot 0 is not remembered: that would switch FIT
+                // logging off for good. This start runs without fields and
+                // the next one tries again.
                 System.println("RuuviSensor: FIT field " + tried + " crashed last time, limit " + limit);
             }
         } catch (e) {

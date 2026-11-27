@@ -43,6 +43,17 @@ scripts\getlogs.bat   copy all of GARMIN\Apps\LOGS (app logs + CIQ_LOG.YML/.BAK 
                       to logs\<timestamp>\ and logs\latest\
 ```
 
+```
+scripts\getfit.bat    copy GARMIN\Activities\*.fit to logs\fit\, then run checkfit.py
+python scripts\checkfit.py [file.fit]   list the developer (sensor) fields in a
+                      FIT file and whether they hold valid values; exit 0 = OK
+```
+
+`checkfit.py` needs `garmin-fit-sdk` (`getfit.bat` installs it with pip). It
+reads developer fields from `record["developer_fields"]`, keyed by the index of
+the field description; FIT's invalid float arrives as NaN. Decode with a fresh
+`Stream` after `check_integrity()`, which consumes the stream.
+
 `deploy.bat` also creates empty `LOGS\RuuviSensor.TXT` and
 `LOGS\GarminPyrometer.TXT` if missing (see "Reading the log").
 
@@ -102,8 +113,13 @@ unplugged.
 - **FIT fields are created once, in the view constructor, for all 8 slots**,
   never during the activity (the list is usually filled in while the field is
   already running). `createField()` can fail fatally (CIQ 6.0.2 on Montana),
-  which `try/catch` cannot stop: a `fitGuard` Storage marker records the slot
-  being created and a remembered `fitLimit` caps later starts. FIT field names
+  which `try/catch` cannot stop: a `fitGuard2` Storage marker records the slot
+  being created and a remembered `fitLimit2` caps later starts. A crash on
+  slot 0 is never saved as a limit (found 2026-11-27: a saved limit of 0 from
+  an old, since-fixed name crash disabled FIT logging for good, "0 FIT fields"
+  in the log), so such a start just runs without fields and the next retries.
+  The `2` suffix reset the stale values once; bump it again if a bad value
+  ever has to be dropped. FIT field names
   must be printable ASCII, <= 16 bytes (`fitFieldName()`). Slots are claimed by
   MAC and never reassigned mid-activity (`claimFitSlots()`).
 - **FIT invalid value** is a float with bits `0xFFFFFFFF`
