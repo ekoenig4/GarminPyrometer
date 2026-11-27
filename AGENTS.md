@@ -44,6 +44,7 @@ scripts\getlogs.bat   copy all of GARMIN\Apps\LOGS (app logs + CIQ_LOG.YML/.BAK 
 ```
 
 ```
+scripts\getall.bat    run getlogs.bat then getfit.bat (both always run)
 scripts\getfit.bat    copy GARMIN\Activities\*.fit to logs\fit\, then run checkfit.py
 python scripts\checkfit.py [file.fit]   list the developer (sensor) fields in a
                       FIT file and whether they hold valid values; exit 0 = OK
