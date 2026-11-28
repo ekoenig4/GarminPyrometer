@@ -4,6 +4,12 @@
     panel cannot hold a variable-length list.
 -->
 <settings>
+    <setting propertyKey="@Properties.Layout" title="@Strings.LayoutTitle">
+        <settingConfig type="list">
+            <listEntry value="0">@Strings.LayoutSideBySide</listEntry>
+            <listEntry value="1">@Strings.LayoutStacked</listEntry>
+        </settingConfig>
+    </setting>
     <setting propertyKey="@Properties.TempUnit" title="@Strings.TempUnitTitle">
         <settingConfig type="list">
             <listEntry value="0">@Strings.TempUnitDevice</listEntry>

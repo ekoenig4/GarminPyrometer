@@ -3,6 +3,9 @@
     <string id="AppName">RuuviSensor</string>
 
     <!-- Settings panel (units) -->
+    <string id="LayoutTitle">Layout</string>
+    <string id="LayoutSideBySide">Side by side</string>
+    <string id="LayoutStacked">Stacked</string>
     <string id="TempUnitTitle">Temperature unit</string>
     <string id="TempUnitDevice">Device setting</string>
     <string id="TempUnitC">Celsius (°C)</string>

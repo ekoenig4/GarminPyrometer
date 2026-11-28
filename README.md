@@ -26,11 +26,10 @@ menu side by side, each with its own header and value:
 +------------+------------+------------+
 ```
 
-The cells are arranged in the grid that gives the largest readable value in
-the data field slot. A grid with no empty cells (e.g. 3 across) is preferred
-when its font is at least 80% as large as the best grid's, so put the field in
-a wide slot for a single row. Readings use the device's number fonts, like the
-native fields.
+The cells are arranged **side by side** (one row) by default, or **stacked**
+(one column) if you set **Layout** to Stacked. The arrangement is fixed by that
+setting and does not change with the number of sensors. Readings use the
+device's number fonts, like the native fields.
 
 The temperature of every displayed sensor is also logged to the activity's
 FIT file (see [Activity logging](#activity-logging-fit)).
@@ -70,7 +69,8 @@ FIT file (see [Activity logging](#activity-logging-fit)).
 5. Back in the main menu, **Display** has an on/off switch per sensor:
    the field shows the switched-on sensors side by side, in list order. New
    sensors are on. Only switched-on sensors are logged to the activity.
-6. **Temperature unit** (Device setting / °C / °F) and
+6. **Layout** (Side by side / Stacked) sets how the sensors are arranged.
+7. **Temperature unit** (Device setting / °C / °F) and
    **Pressure unit** (hPa / inHg / mmHg) apply to every sensor. *Device
    setting* follows the Montana's own unit setting.
 

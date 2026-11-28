@@ -63,6 +63,10 @@ class RuuviMainMenu extends WatchUi.Menu2 {
         Menu2.initialize({ :title => "RuuviSensor" });
         addItem(new WatchUi.MenuItem("Display", displayText(), :display, null));
         addItem(new WatchUi.MenuItem("Sensors", sensorCountText(), :sensors, null));
+        addItem(new WatchUi.MenuItem("Layout",
+            RuuviConfig.choiceLabel(RuuviConfig.LAYOUT_LABELS,
+                RuuviConfig.getNumber(RuuviConfig.LAYOUT_KEY, RuuviConfig.LAYOUT_SIDE_BY_SIDE)),
+            :layout, null));
         addItem(new WatchUi.MenuItem("Temperature unit",
             RuuviConfig.choiceLabel(RuuviConfig.TEMP_UNIT_LABELS,
                 RuuviConfig.getNumber(RuuviConfig.TEMP_UNIT_KEY, RuuviConfig.TEMP_DEVICE)),
@@ -100,6 +104,10 @@ class RuuviMainMenuDelegate extends WatchUi.Menu2InputDelegate {
         } else if (id == :sensors) {
             var menu = new RuuviSensorsMenu();
             WatchUi.pushView(menu, new RuuviSensorsMenuDelegate(menu, item), WatchUi.SLIDE_LEFT);
+        } else if (id == :layout) {
+            var current = RuuviConfig.getNumber(RuuviConfig.LAYOUT_KEY, RuuviConfig.LAYOUT_SIDE_BY_SIDE);
+            WatchUi.pushView(new RuuviChoiceMenu("Layout", RuuviConfig.LAYOUT_LABELS, current),
+                new RuuviChoiceMenuDelegate(:layout, null, item, null), WatchUi.SLIDE_LEFT);
         } else if (id == :tempUnit) {
             var current = RuuviConfig.getNumber(RuuviConfig.TEMP_UNIT_KEY, RuuviConfig.TEMP_DEVICE);
             WatchUi.pushView(new RuuviChoiceMenu("Temperature unit", RuuviConfig.TEMP_UNIT_LABELS, current),
@@ -430,7 +438,7 @@ class RuuviChoiceMenu extends WatchUi.Menu2 {
 
 class RuuviChoiceMenuDelegate extends WatchUi.Menu2InputDelegate {
 
-    private var mKind as Symbol;                // :show, :tempUnit or :pressureUnit
+    private var mKind as Symbol;                // :show, :layout, :tempUnit or :pressureUnit
     private var mMac as String?;                // sensor, for :show
     private var mItem as WatchUi.MenuItem;      // item showing the choice
     private var mMainItem as WatchUi.MenuItem?; // sensor's main-menu item, for :show
@@ -452,7 +460,10 @@ class RuuviChoiceMenuDelegate extends WatchUi.Menu2InputDelegate {
     //! @param item Selected item (id = choice index)
     function onSelect(item as WatchUi.MenuItem) as Void {
         var index = item.getId() as Number;
-        if (mKind == :tempUnit) {
+        if (mKind == :layout) {
+            RuuviConfig.setNumber(RuuviConfig.LAYOUT_KEY, index);
+            mItem.setSubLabel(RuuviConfig.choiceLabel(RuuviConfig.LAYOUT_LABELS, index));
+        } else if (mKind == :tempUnit) {
             RuuviConfig.setNumber(RuuviConfig.TEMP_UNIT_KEY, index);
             mItem.setSubLabel(RuuviConfig.choiceLabel(RuuviConfig.TEMP_UNIT_LABELS, index));
         } else if (mKind == :pressureUnit) {

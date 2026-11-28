@@ -1,8 +1,8 @@
 @echo off
 rem Copies everything in GARMIN\Apps\LOGS off the Montana into
 rem logs\<date>_<time>\ in this project, and refreshes logs\latest\ with the
-rem same files. That includes the app logs (RuuviSensor.TXT / GarminPyrometer.TXT,
-rem named after the app's .prg) and the crash logs CIQ_LOG.YML / CIQ_LOG.BAK.
+rem same files. That includes the app logs (GarminPyrometer.TXT,
+rem named after the app as installed) and the crash logs CIQ_LOG.YML / CIQ_LOG.BAK.
 rem Usage: getlogs.bat [drive letter, e.g. E]  (overrides MONTANA_DRIVE)
 
 setlocal

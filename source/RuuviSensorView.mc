@@ -18,8 +18,9 @@
 //                           restarted and searches again (also after no
 //                           broadcast for 60 s)
 //
-// The cells are laid out in the grid (columns x rows) that gives the
-// largest value font in the space the field has. The field is drawn by hand
+// The cells are laid out side by side (one row) or stacked (one column),
+// as chosen in the settings; the arrangement never changes with the number of
+// sensors. The field is drawn by hand
 // (DataField + onUpdate) so single readings use the device's number fonts
 // with the unit in a smaller font beside them, like the native fields.
 //
@@ -89,8 +90,9 @@ class RuuviSensorView extends WatchUi.DataField {
     private var mLogNextDraw as Boolean = false;
     private var mComputeCount as Number = 0;
 
-    // Verbose snapshot of the FIT slots every SNAPSHOT_MS.
-    private const SNAPSHOT_MS = 10000;
+    // Verbose snapshot of the FIT slots every SNAPSHOT_MS (long enough that
+    // the app's startup lines are not rolled out of the small log file).
+    private const SNAPSHOT_MS = 30000;
     private var mLastSnapMs as Number = 0;
 
     // Float with the bit pattern 0xFFFFFFFF, FIT's "invalid" float32 value:
@@ -220,12 +222,11 @@ class RuuviSensorView extends WatchUi.DataField {
         // last start died on that slot, so only the slots before it are
         // created from now on (the limit is remembered across starts).
         if (restartedAfterSettings()) {
-            // Creating the fields again crashes the app ("IQ!" icon, fatal
-            // "Failed invoking <symbol>" in createField, seen on the Montana
-            // after confirming a settings change): the device restarts the
-            // data field and the activity already has these fields. The
-            // field keeps displaying; FIT logging resumes at the next start.
-            trace("restart after settings change: FIT fields not created, no FIT logging until the next start");
+            // The activity is running or paused and already has these
+            // fields; creating them again crashed the app ("IQ!" icon, fatal
+            // "Failed invoking <symbol>" in createField, seen on the Montana).
+            // The field keeps displaying; FIT logging resumes at the next start.
+            trace("activity already running: FIT fields not created, no FIT logging until the next start");
             try {
                 // A crash marker left by an earlier failed restart would
                 // make the next normal start skip its fields.
@@ -294,30 +295,45 @@ class RuuviSensorView extends WatchUi.DataField {
     }
 
     //! Whether this instance is the restart of the data field that follows a
-    //! settings change: the settings menu instance stopped less than
-    //! RESTART_WINDOW_S ago, or an activity is already running or paused.
-    //! The stop time is consumed, so it counts for one start only.
+    //! settings change while an activity is already running or paused (the
+    //! activity then already has these fields). A start soon after the
+    //! settings menu closed with no activity running (timer stopped) now
+    //! creates the fields (experiment, see below). The stop time is consumed,
+    //! so it is noted for one start only.
     //! @return true if FIT fields must not be created
     private function restartedAfterSettings() as Boolean {
         var skip = false;
+        var reason = "";
         try {
             var closedAt = Application.Storage.getValue(SETTINGS_CLOSED_KEY);
             Application.Storage.deleteValue(SETTINGS_CLOSED_KEY);
             if (closedAt instanceof Number) {
                 var age = Time.now().value() - closedAt;
                 vtrace("settings menu closed " + age + " s ago");
-                skip = (age >= 0 && age <= RESTART_WINDOW_S);
+                // EXPERIMENT: a start right after the settings menu closed no
+                // longer skips the fields by itself (it used to, which left
+                // the whole activity without FIT logging). Only noted in the
+                // log; if createField crashes, the guard/limit recovers.
+                if (age >= 0 && age <= RESTART_WINDOW_S) {
+                    trace("start " + age + " s after the settings menu closed, creating FIT fields anyway");
+                }
             }
         } catch (e) {
         }
         try {
             var info = Activity.getActivityInfo();
             var state = (info != null) ? info.timerState : null;
-            vtrace("activity timer state " + state);
+            // Always printed (not vtrace): this decides whether anything is
+            // logged to the FIT file.
+            trace("activity timer state " + state);
             if (state == Activity.TIMER_STATE_ON || state == Activity.TIMER_STATE_PAUSED) {
                 skip = true;
+                reason = (reason.length() > 0 ? reason + ", " : "") + "activity timer state " + state;
             }
         } catch (e) {
+        }
+        if (skip) {
+            trace("FIT field creation skipped: " + reason);
         }
         return skip;
     }
@@ -355,7 +371,13 @@ class RuuviSensorView extends WatchUi.DataField {
         var snap = VERBOSE && (now - mLastSnapMs) >= SNAPSHOT_MS;
         if (snap) {
             mLastSnapMs = now;
-            vtrace("fit snapshot (" + mFitFields.size() + " fields), " + memText());
+            var empty = 0;
+            for (var j = 0; j < mFitMacs.size(); j++) {
+                if (mFitMacs[j] == null) {
+                    empty++;
+                }
+            }
+            vtrace("fit snapshot (" + mFitFields.size() + " fields, " + empty + " empty), " + memText());
         }
         for (var i = 0; i < mFitFields.size(); i++) {
             var mac = mFitMacs[i];
@@ -368,7 +390,8 @@ class RuuviSensorView extends WatchUi.DataField {
             } else {
                 mFitFields[i].setData(mFitInvalid);
             }
-            if (snap) {
+            // Empty slots are only counted in the snapshot header.
+            if (snap && mac != null) {
                 vtrace("  slot " + i + " mac " + mac + " listed " + (idx >= 0)
                     + " visible " + (idx >= 0 && devices[idx][RuuviConfig.F_VISIBLE] == true)
                     + " reading " + (reading == null ? "none"
@@ -409,7 +432,11 @@ class RuuviSensorView extends WatchUi.DataField {
         var h = dc.getHeight();
         var cells = mCells;
         var n = cells.size();
-        var cols = bestColumns(dc, cells, w, h);
+        // The arrangement is a setting, never chosen from the cell sizes.
+        var cols = (getApp().getLayout() == RuuviConfig.LAYOUT_STACKED) ? 1 : n;
+        if (cols < 1) {
+            cols = 1;
+        }
         var rows = (n + cols - 1) / cols;
 
         for (var i = 0; i < n; i++) {
@@ -433,71 +460,6 @@ class RuuviSensorView extends WatchUi.DataField {
             var y = r * h / rows;
             dc.drawLine(0, y, w, y);
         }
-    }
-
-    //! Picks the grid (number of columns) for the cells. Each grid is scored
-    //! by the value font height in its worst cell; among grids scoring at
-    //! least 80% of the best, the one with the fewest empty cells wins, then
-    //! the one with more columns (side by side).
-    //! @param dc    Device context
-    //! @param cells Cells to lay out
-    //! @param w     Field width
-    //! @param h     Field height
-    //! @return Number of columns (1..cells.size())
-    private function bestColumns(dc as Graphics.Dc, cells as Array<Array>, w as Number,
-            h as Number) as Number {
-        var n = cells.size();
-        var scores = new [n + 1] as Array<Number>;
-        var top = -1000000;
-        for (var cols = 1; cols <= n; cols++) {
-            var rows = (n + cols - 1) / cols;
-            var score = gridScore(dc, cells, w / cols, h / rows);
-            scores[cols] = score;
-            if (score > top) {
-                top = score;
-            }
-        }
-        var best = 1;
-        var bestEmpty = n;
-        if (top <= 0) {
-            // Nothing fits anywhere: take the least bad grid.
-            for (var cols = 1; cols <= n; cols++) {
-                if (scores[cols] == top) {
-                    return cols;
-                }
-            }
-        }
-        for (var cols = 1; cols <= n; cols++) {
-            var empty = ((n + cols - 1) / cols) * cols - n;
-            if ((scores[cols] as Number) * 5 >= top * 4 && empty <= bestEmpty) {
-                best = cols;
-                bestEmpty = empty;
-            }
-        }
-        return best;
-    }
-
-    //! @param dc    Device context
-    //! @param cells Cells to lay out
-    //! @param cw    Cell width
-    //! @param ch    Cell height
-    //! @return Value font height in the worst cell; a value that does not
-    //!         fit even in the smallest font scores below every grid where
-    //!         it fits
-    private function gridScore(dc as Graphics.Dc, cells as Array<Array>, cw as Number,
-            ch as Number) as Number {
-        var score = 1000000;
-        for (var i = 0; i < cells.size(); i++) {
-            var fit = fitValue(dc, cells[i], cw, ch);
-            var fontH = dc.getFontHeight(fit[0] as Graphics.FontType);
-            if (!(fit[1] as Boolean)) {
-                fontH -= 1000;
-            }
-            if (fontH < score) {
-                score = fontH;
-            }
-        }
-        return score;
     }
 
     //! @param h Cell height

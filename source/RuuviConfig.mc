@@ -53,6 +53,12 @@ module RuuviConfig {
     const PRESSURE_MMHG = 2;
     const PRESSURE_UNIT_LABELS = ["hPa", "inHg", "mmHg"];
 
+    // ---- Layout of the sensors in the field (Properties) ----
+    const LAYOUT_KEY = "Layout";
+    const LAYOUT_SIDE_BY_SIDE = 0;   // one row, a column per sensor (default)
+    const LAYOUT_STACKED = 1;        // one column, a row per sensor
+    const LAYOUT_LABELS = ["Side by side", "Stacked"];
+
     // ---------------------------------------------------------------------
     // Sensor list
     // ---------------------------------------------------------------------

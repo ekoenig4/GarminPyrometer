@@ -18,7 +18,7 @@ sensor's temperature to the activity FIT file. Nothing is paired or connected.
 | File | Responsibility | Key entry points |
 | --- | --- | --- |
 | `source/RuuviSensorApp.mc` | `AppBase`. Two modes: data field (`getInitialView`) and settings menu (`getSettingsView`). Starts BLE 3 s after the view is created. Global helpers `trace()`, `vtrace()`, `memText()`, `getApp()`, `VERBOSE`. | `ensureScanner()`, `startScanner()`, `applySettings()`, `onStop()` |
-| `source/RuuviSensorView.mc` | `DataField`. Per-second `compute()`, drawing, FIT logging. | `compute()`, `onUpdate()`, `setupFitFields()`, `logTemperatures()`, `claimFitSlots()`, `bestColumns()`, `fitValue()`, `formatReading()` |
+| `source/RuuviSensorView.mc` | `DataField`. Per-second `compute()`, drawing, FIT logging. | `compute()`, `onUpdate()`, `setupFitFields()`, `logTemperatures()`, `claimFitSlots()`, `draw()` (layout from the `Layout` property), `fitValue()`, `formatReading()` |
 | `source/RuuviScanner.mc` | `BleDelegate`. Scan control, Ruuvi format 5 decode, nearby-tag list, scan watchdog (`RuuviWatchdog` module). | `tick()`, `onScanResults()`, `decodeRuuvi()`, `restartScan()`, `getReading()`, `getStatus()` |
 | `source/RuuviSettings.mc` | On-device Menu2 settings (sensor list, Display, units). Never touches BLE. | `RuuviMainMenu`, `RuuviMainMenuDelegate` |
 | `source/RuuviConfig.mc` | `RuuviConfig` module: sensor-list storage, units, helpers. Sensor rows are `[mac, name, show, visible]` (`F_MAC`, `F_NAME`, `F_SHOW`, `F_VISIBLE`). `MAX_DEVICES = 8`. | `loadDevices()`, `saveDevices()`, `findDevice()`, `visibleIndices()`, `claimSlots()` |
@@ -55,8 +55,10 @@ reads developer fields from `record["developer_fields"]`, keyed by the index of
 the field description; FIT's invalid float arrives as NaN. Decode with a fresh
 `Stream` after `check_integrity()`, which consumes the stream.
 
-`deploy.bat` also creates empty `LOGS\RuuviSensor.TXT` and
-`LOGS\GarminPyrometer.TXT` if missing (see "Reading the log").
+`deploy.bat` also creates `LOGS\GarminPyrometer.TXT` if missing (see "Reading
+the log") and **empties** it (and deletes `GarminPyrometer.BAK`) on every
+deploy so a run's startup lines are not lost to log rollover. Run `getall.bat` before deploying if the old logs
+matter. The crash logs `CIQ_LOG.*` are kept.
 
 - `build.bat` has hard-coded absolute paths (JDK, SDK 9.2.0, developer key at
   `..\developer_key`). Fix them there if the machine changes.
@@ -86,8 +88,8 @@ The device writes `System.println` output to `GARMIN\Apps\LOGS\<app name>.TXT`
 installed under on the device, **not necessarily the project name**: the
 installed app here is `GarminPyrometer` (see `Filename:` in `CIQ_LOG.YML` and
 `DATA\GarminPyrometer.*`), so the log is `GarminPyrometer.TXT`. An empty
-`RuuviSensor.txt` alone produced no output (found 2026-11-27). `deploy.bat`
-creates both. The Montana also keeps `CIQ_LOG.YML` / `.BAK` there, which
+`RuuviSensor.txt` alone produced no output (found 2026-11-27), so it is no
+longer created. The Montana also keeps `CIQ_LOG.YML` / `.BAK` there, which
 record crashes (entries with no `Details`/`Stack` are not attributable;
 `Failed invoking <symbol>` at `setupFitFields` were the FIT field-name crashes
 already fixed). The files are small, so output must stay rate-limited.
@@ -101,8 +103,10 @@ unplugged.
   start, every scan-state request, the sensor list on change, per-tag adverts
   (max one per 5 s per tag), unlisted tags (once each), a 30 s stats block
   incl. free memory and per-reading ages, FIT field creation (a line *before*
-  each `createField`, so a fatal crash is traceable), and a 10 s FIT slot
-  snapshot (mac / listed / visible / reading / logged-or-invalid).
+  each `createField`, so a fatal crash is traceable), and a 30 s FIT slot
+  snapshot (mac / listed / visible / reading / logged-or-invalid; empty slots
+  are only counted in the header line). The log file is small and rolls over,
+  so keep the periodic output sparse or the startup lines are lost.
 - Errors print a stack trace (`e.printStackTrace()`).
 - Add new diagnostics with `vtrace` and rate-limit them; use `memText()` for
   memory.
@@ -160,6 +164,14 @@ unplugged.
   FIT logging until the next start**. Whether the old instance's fields keep
   recording is unknown. Re-test this on the device; if logging must survive a
   settings change, try creating the fields under new ids instead.
+  **Experiment (2026-11-27, untested):** skipping on "settings closed < 180 s
+  ago" alone left a whole 53 s activity without FIT logging (the restart
+  happened before the activity started, timer state 0, so nothing was logged).
+  Now only a running/paused timer skips the fields; a restart after settings
+  with the timer stopped creates them. Check the next log for
+  `start N s after the settings menu closed, creating FIT fields anyway`
+  followed by `view created, 8 FIT fields` (works) or a `Failed invoking`
+  crash at `setupFitFields` in `CIQ_LOG.YML` (does not; revert to skipping).
 - In the simulator use Settings -> Trigger App Settings to open the menu
   (and Timeout App Settings before triggering it again).
 

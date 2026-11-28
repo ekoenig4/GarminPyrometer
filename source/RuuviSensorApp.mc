@@ -39,6 +39,7 @@ class RuuviSensorApp extends Application.AppBase {
     // Display units, cached from the settings (see loadUnits()).
     private var mFahrenheit as Boolean = false;
     private var mPressureUnit as Number = 0;   // RuuviConfig.PRESSURE_*
+    private var mLayout as Number = 0;         // RuuviConfig.LAYOUT_*
 
     //! Constructor.
     function initialize() {
@@ -157,6 +158,11 @@ class RuuviSensorApp extends Application.AppBase {
         return mPressureUnit;
     }
 
+    //! @return How the sensors are arranged (RuuviConfig.LAYOUT_*)
+    function getLayout() as Number {
+        return mLayout;
+    }
+
     //! Creates the scanner, registers it and starts scanning. Idempotent.
     private function startScanner() as Void {
         if (mScanner != null || !hasBle()) {
@@ -180,6 +186,7 @@ class RuuviSensorApp extends Application.AppBase {
     private function loadUnits() as Void {
         mFahrenheit = RuuviConfig.useFahrenheit();
         mPressureUnit = RuuviConfig.getNumber(RuuviConfig.PRESSURE_UNIT_KEY, RuuviConfig.PRESSURE_HPA);
+        mLayout = RuuviConfig.getNumber(RuuviConfig.LAYOUT_KEY, RuuviConfig.LAYOUT_SIDE_BY_SIDE);
     }
 }
 

@@ -38,20 +38,19 @@ if not exist "%DRIVE%\GARMIN\Apps\" (
 )
 
 rem The app only writes its log if LOGS\<prg name>.TXT already exists. The
-rem name is that of the app as installed on the device, which has been both
-rem RuuviSensor and GarminPyrometer, so make sure both exist.
+rem name is that of the app as installed on the device, which is
+rem GarminPyrometer (RuuviSensor.TXT is never written to).
 if not exist "%DRIVE%\GARMIN\Apps\LOGS\" (
     mkdir "%DRIVE%\GARMIN\Apps\LOGS"
     echo Created folder: %DRIVE%\GARMIN\Apps\LOGS
 )
-for %%N in (RuuviSensor GarminPyrometer) do (
-    if exist "%DRIVE%\GARMIN\Apps\LOGS\%%N.TXT" (
-        echo Log file already exists: %DRIVE%\GARMIN\Apps\LOGS\%%N.TXT
-    ) else (
-        type nul > "%DRIVE%\GARMIN\Apps\LOGS\%%N.TXT"
-        echo Created empty log file: %DRIVE%\GARMIN\Apps\LOGS\%%N.TXT
-    )
-)
+rem Each deploy starts from empty app logs (.TXT emptied, rolled-over .BAK
+rem deleted) so the next run's startup lines are not lost to log rollover.
+rem Run getall.bat first if the old logs are still needed. CIQ_LOG.* (crash
+rem logs) are kept.
+type nul > "%DRIVE%\GARMIN\Apps\LOGS\GarminPyrometer.TXT"
+echo Emptied log file: %DRIVE%\GARMIN\Apps\LOGS\GarminPyrometer.TXT
+if exist "%DRIVE%\GARMIN\Apps\LOGS\GarminPyrometer.BAK" del /q "%DRIVE%\GARMIN\Apps\LOGS\GarminPyrometer.BAK"
 
 echo Copying %PRG%
 copy /y "%PRG%" "%DRIVE%\GARMIN\Apps\RuuviSensor.prg" >nul
