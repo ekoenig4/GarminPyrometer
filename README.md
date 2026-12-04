@@ -137,7 +137,7 @@ Manufacturer data (company `0x0499`) after the company id:
 | Value | Meaning |
 | --- | --- |
 | reading | Latest broadcast; `?` after the unit when older than 30 s |
-| `SEARCHING` | Sensor not heard yet (or not for 60 s); the scan started or restarted less than 6 s ago |
+| `SEARCHING` | Sensor not heard yet (or not for 60 s); the scan started or restarted less than 45 s ago |
 | `NOT FOUND` | Still nothing heard after the search window. The scan watchdog restarts the scan (see [Update rate](#update-rate-and-scan-watchdog)), which shows `SEARCHING` again, and so on until the sensor is heard |
 | `SCAN OFF` / `SCAN ERR n` | Not scanning (retrying) / the system refused to scan |
 | `NO SENSORS …` | The sensor list is empty (status as above) |
@@ -154,11 +154,11 @@ keeps the scan alive:
 
 - If the system reports the scan off, it is requested again after 2 s.
 - **Watchdog (per sensor):** each *displayed* sensor (switched on under
-  **Display**) is watched on its own. If one has not been heard for 6 s, the
+  **Display**) is watched on its own. If one has not been heard for 45 s (Ruuvi tags can advertise only every 20-30 s), the
   scan is switched off and back on a second later, in case the system stopped
   delivering results without saying so, and that sensor shows `SEARCHING`
   again. Each sensor counts its own restarts that did not bring it back: its
-  next restarts wait 10 s, 20 s, then every 30 s, so tags that are simply out
+  next restarts wait 30 s, then every 60 s, so tags that are simply out
   of range do not keep the scan restarting. A sensor that is being heard is
   not affected (it only loses about a second during a restart) and does not
   count a retry. Sensors that are switched off under Display (only logged)
@@ -172,7 +172,7 @@ illustrative example (made-up numbers):
 ```
 RuuviSensor 294971796: scan state on status 0
 RuuviSensor 294975102: Balloon 1 first heard
-RuuviSensor 295001781: scan on adverts 412 ruuvi 46 listed 23 in 30 s, restarts 0, last displayed 0 s ago
+RuuviSensor 295001781: scan on adverts 412 ruuvi 46 listed 23 in 60 s, restarts 0, last displayed 0 s ago
 RuuviSensor 295030113: scan restart, no displayed sensor heard for 6 s (restart 1 in a row)
 RuuviSensor 295030140: scan state off status 0
 RuuviSensor 295031120: scan state on status 0
@@ -180,10 +180,10 @@ RuuviSensor 295031544: Balloon 1 heard again after 7 s
 ```
 
 - `adverts` / `ruuvi` / `listed`: BLE broadcasts of any device, Ruuvi format
-  5 broadcasts, and broadcasts from listed sensors in the last 30 s. Adverts
+  5 broadcasts, and broadcasts from listed sensors in the last 60 s. Adverts
   dropping to 0 means the scan itself stopped; adverts continuing while
   `listed` is 0 means the tags are not being heard (range, battery).
-- `heard again after N s`: a sensor came back after a gap of 10 s or more.
+- `heard again after N s`: a sensor came back after a gap of 60 s or more.
   If this regularly follows a `scan restart`, the restart is what brings
   data back.
 

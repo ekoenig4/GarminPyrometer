@@ -92,12 +92,20 @@ class RuuviSensorView extends WatchUi.DataField {
 
     // Verbose snapshot of the FIT slots every SNAPSHOT_MS (long enough that
     // the app's startup lines are not rolled out of the small log file).
-    private const SNAPSHOT_MS = 30000;
+    private const SNAPSHOT_MS = 120000;
     private var mLastSnapMs as Number = 0;
 
     // Float with the bit pattern 0xFFFFFFFF, FIT's "invalid" float32 value:
     // logged while a sensor has no reading.
     private var mFitInvalid as Float;
+
+    // Outcome of setupFitFields(), repeated in the always-on FIT status line
+    // (FIT_STATUS_MS) so it survives log rollover on long activities.
+    private var mFitSetup as String = "not run";
+    private var mFitErrors as Number = 0;       // setData() failures
+    private var mFitLastError as String = "";
+    private var mLastFitStatusMs as Number = 0;
+    private const FIT_STATUS_MS = 60000;
 
     //! Constructor. Creates the FIT fields (one per possible sensor).
     function initialize() {
@@ -227,6 +235,7 @@ class RuuviSensorView extends WatchUi.DataField {
             // "Failed invoking <symbol>" in createField, seen on the Montana).
             // The field keeps displaying; FIT logging resumes at the next start.
             trace("activity already running: FIT fields not created, no FIT logging until the next start");
+            mFitSetup = "SKIPPED (activity timer already running or paused)";
             try {
                 // A crash marker left by an earlier failed restart would
                 // make the next normal start skip its fields.
@@ -263,8 +272,12 @@ class RuuviSensorView extends WatchUi.DataField {
                 // logging off for good. This start runs without fields and
                 // the next one tries again.
                 System.println("RuuviSensor: FIT field " + tried + " crashed last time, limit " + limit);
+                mFitSetup = "limit " + limit + " (slot " + tried + " crashed last time)";
             }
         } catch (e) {
+        }
+        if (mFitSetup.equals("not run")) {
+            mFitSetup = "";
         }
         for (var i = 0; i < limit; i++) {
             var listed = i < devices.size();
@@ -278,12 +291,15 @@ class RuuviSensorView extends WatchUi.DataField {
                 var field = createField(fitFieldName(name, i), i,
                     FitContributor.DATA_TYPE_FLOAT,
                     { :mesgType => FitContributor.MESG_TYPE_RECORD, :units => "C" });
+                // Track the field before touching it: it exists in the FIT file
+                // from here on, so a failing setData() must not hide it.
+                mFitFields.add(field);
+                mFitMacs.add(listed ? (devices[i][RuuviConfig.F_MAC] as String) : null);
                 field.setData(mFitInvalid);
                 vtrace("FIT field " + i + " created '" + fitFieldName(name, i) + "' for "
                     + (listed ? devices[i][RuuviConfig.F_MAC] : "(empty slot)"));
-                mFitFields.add(field);
-                mFitMacs.add(listed ? (devices[i][RuuviConfig.F_MAC] as String) : null);
             } catch (e) {
+                mFitSetup += " ERROR slot " + i + ": " + e.getErrorMessage() + ";";
                 System.println("RuuviSensor: cannot create FIT field " + i + ": " + e.getErrorMessage());
                 e.printStackTrace();
             }
@@ -292,6 +308,7 @@ class RuuviSensorView extends WatchUi.DataField {
             Application.Storage.deleteValue(FIT_GUARD_KEY);
         } catch (e) {
         }
+        mFitSetup = "created " + mFitFields.size() + " of " + limit + " fields" + (mFitSetup.length() > 0 ? ", " + mFitSetup : "");
     }
 
     //! Whether this instance is the restart of the data field that follows a
@@ -379,16 +396,23 @@ class RuuviSensorView extends WatchUi.DataField {
             }
             vtrace("fit snapshot (" + mFitFields.size() + " fields, " + empty + " empty), " + memText());
         }
+        var loggedNow = 0;
         for (var i = 0; i < mFitFields.size(); i++) {
             var mac = mFitMacs[i];
             var idx = (mac != null) ? RuuviConfig.findDevice(devices, mac) : -1;
             var reading = (idx >= 0 && devices[idx][RuuviConfig.F_VISIBLE] == true)
                 ? scanner.getReading(mac as String) : null;
             var logged = reading != null && (now - (reading[3] as Number)) <= LOST_DATA_MS;
-            if (logged) {
-                mFitFields[i].setData(reading[0] as Float);
-            } else {
-                mFitFields[i].setData(mFitInvalid);
+            try {
+                if (logged) {
+                    mFitFields[i].setData(reading[0] as Float);
+                    loggedNow++;
+                } else {
+                    mFitFields[i].setData(mFitInvalid);
+                }
+            } catch (e) {
+                mFitErrors++;
+                mFitLastError = "slot " + i + ": " + e.getErrorMessage();
             }
             // Empty slots are only counted in the snapshot header.
             if (snap && mac != null) {
@@ -399,6 +423,13 @@ class RuuviSensorView extends WatchUi.DataField {
                             + ((now - (reading[3] as Number)) / 1000) + " s"))
                     + " -> " + (logged ? "logged" : "invalid"));
             }
+        }
+        // Always on, one short line a minute: why there is (no) FIT logging.
+        if ((now - mLastFitStatusMs) >= FIT_STATUS_MS) {
+            mLastFitStatusMs = now;
+            trace("FIT status: setup " + mFitSetup + "; " + mFitFields.size() + " fields, "
+                + loggedNow + " with a value now, setData errors " + mFitErrors
+                + (mFitErrors > 0 ? " (last " + mFitLastError + ")" : ""));
         }
     }
 

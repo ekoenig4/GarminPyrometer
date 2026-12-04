@@ -97,13 +97,15 @@ Installed `.prg` files are consumed from `GARMIN\Apps` once the device is
 unplugged.
 
 - `trace(msg)` -> `RuuviSensor <ms>: msg` : always on. Lifecycle, scan state,
-  restarts, 30 s scan summary.
+  restarts, 60 s scan summary and a 60 s `FIT status:` line (setup outcome of
+  `setupFitFields`, field count, fields with a value, `setData` errors) so the
+  reason for missing FIT logging survives log rollover.
 - `vtrace(msg)` -> `RuuviSensor V <ms>: msg` : verbose, gated by
   `const VERBOSE` in `RuuviSensorApp.mc`. Covers device/firmware/memory at
   start, every scan-state request, the sensor list on change, per-tag adverts
-  (max one per 5 s per tag), unlisted tags (once each), a 30 s stats block
+  (max one per 60 s per tag), unlisted tags (once each), a 60 s stats block
   incl. free memory and per-reading ages, FIT field creation (a line *before*
-  each `createField`, so a fatal crash is traceable), and a 30 s FIT slot
+  each `createField`, so a fatal crash is traceable), and a 120 s FIT slot
   snapshot (mac / listed / visible / reading / logged-or-invalid; empty slots
   are only counted in the header line). The log file is small and rolls over,
   so keep the periodic output sparse or the startup lines are lost.
@@ -139,8 +141,8 @@ unplugged.
 - **Watchdog:** per *displayed* sensor (`mSearchStart` / `mFails` in the
   scanner, keyed by MAC, kept in step with the list by `syncShown()`); hidden
   sensors are never retried. One scan serves all sensors, so any stalled
-  displayed sensor can request a restart after 6 s of silence, with its own
-  back-off of 10 s / 20 s / 30 s (`RuuviWatchdog`). A restart only counts a
+  displayed sensor can request a restart after 45 s of silence (Ruuvi tags may advertise only every 20-30 s; 6 s caused 140+ restarts in 30 min), with its own
+  back-off of 30 s / 60 s (`RuuviWatchdog`). A restart only counts a
   failed retry for sensors that are silent. Display text comes from
   `getSearchText(mac)` (`SEARCHING` / `NOT FOUND`). Stale marker `?` after
   30 s and FIT gap after 60 s.

@@ -37,8 +37,8 @@ class RuuviScanner extends Ble.BleDelegate {
     private const PUBLISH_INTERVAL_MS = 10000;   // nearby list -> Storage
     private const RELOAD_INTERVAL_MS  = 10000;   // re-read the sensor list
     private const SCAN_RETRY_MS       = 2000;    // re-request a stopped scan
-    private const GAP_LOG_MS          = 10000;   // log sensors back after this gap
-    private const STATS_INTERVAL_MS   = 30000;   // scan summary in the log
+    private const GAP_LOG_MS          = 60000;   // log sensors back after this gap
+    private const STATS_INTERVAL_MS   = 60000;   // scan summary in the log
 
     // Cap on remembered nearby tags.
     private const SEEN_MAX = 20;
@@ -91,7 +91,7 @@ class RuuviScanner extends Ble.BleDelegate {
     // Verbose diagnostics: advert decode failures since the last summary,
     // when each listed tag's advert was last logged, and the last sensor list
     // signature logged.
-    private const ADVERT_LOG_MS = 5000;          // per listed tag
+    private const ADVERT_LOG_MS = 60000;         // per listed tag
     private var mNonRuuvi as Number = 0;         // not a Ruuvi format 5 advert
     private var mBatches as Number = 0;          // onScanResults calls
     private var mLastAdvertLog as Dictionary<String, Number> = {} as Dictionary<String, Number>;
@@ -581,8 +581,7 @@ class RuuviScanner extends Ble.BleDelegate {
         for (var i = 0; i < keys.size(); i++) {
             var rd = mReadings[keys[i]];
             if (rd != null) {
-                vtrace("reading " + keys[i] + " age " + ((now - (rd[3] as Number)) / 1000) + " s T "
-                    + (rd[0] as Float).format("%.2f"));
+                vtrace("reading " + keys[i] + " age " + ((now - (rd[3] as Number)) / 1000) + " s");
             }
         }
         mBatches = 0;
@@ -601,7 +600,6 @@ class RuuviScanner extends Ble.BleDelegate {
             return;
         }
         mLastScanRequestMs = System.getTimer();
-        vtrace("setScanState " + (on ? "SCANNING" : "OFF") + " requested");
         try {
             Ble.setScanState(on ? Ble.SCAN_STATE_SCANNING : Ble.SCAN_STATE_OFF);
             // Optimistic; onScanStateChange() confirms the real state.
@@ -618,11 +616,11 @@ class RuuviScanner extends Ble.BleDelegate {
 module RuuviWatchdog {
 
     // No broadcast from any displayed sensor for this long counts as a stall.
-    const STALL_MS = 6000;
+    const STALL_MS = 45000;
     // Time between restarts: RESTART_MIN_MS, doubling with each restart that
     // brings nothing back, up to RESTART_MAX_MS.
-    const RESTART_MIN_MS = 10000;
-    const RESTART_MAX_MS = 30000;
+    const RESTART_MIN_MS = 30000;
+    const RESTART_MAX_MS = 60000;
 
     //! @param failed Restarts in a row with no displayed sensor heard since
     //! @return Minimum time since the last restart before the next one
